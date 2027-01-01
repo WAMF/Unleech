@@ -57,10 +57,10 @@ fn run(cli: Cli) -> Result<bool> {
     }
     loop {
         println!(
-            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  6  Discover disk usage\n  7  Review system storage\n  q  Quit",
+            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  6  Discover disk usage\n  7  Review system storage\n  8  Explore home\n  q  Quit",
             ctx.platform
         );
-        let command = match ask("Choose [1/2/3/4/5/6/7/q]: ")?.as_str() {
+        let command = match ask("Choose [1/2/3/4/5/6/7/8/q]: ")?.as_str() {
             "q" | "Q" => return Ok(true),
             "1" | "" => Command::Scan(ScanArgs {
                 provider: vec![],
@@ -94,6 +94,10 @@ fn run(cli: Cli) -> Result<bool> {
                 review(&ctx, plan, false, false, false)?;
                 continue;
             }
+            "8" => Command::Explore {
+                duplicates: false,
+                min_bytes: None,
+            },
             "7" => Command::Discover {
                 system: true,
                 top: 10,
@@ -177,6 +181,23 @@ fn show(plan: &Plan, files: bool) {
 }
 fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
     match cmd {
+        Command::Explore {
+            duplicates,
+            min_bytes,
+        } => {
+            if !json && !tty() {
+                return Err(Error::Invalid(
+                    "Use explore --json outside a terminal".into(),
+                ));
+            }
+            let mut r = explore::explore(ctx, duplicates.then_some(min_bytes.unwrap_or(1048576)))?;
+            if json {
+                println!("{}", serde_json::to_string(&r)?)
+            } else {
+                browse(ctx, &mut r)?
+            }
+            Ok(r.issues.is_empty())
+        }
         Command::Discover { system: true, .. } => {
             let report = system::discover(ctx.platform)?;
             if json {
@@ -418,4 +439,101 @@ fn recover(ctx: &Context, a: RecoveryArgs, purge: bool, json: bool) -> Result<bo
         issues(&report.issues)
     }
     Ok(report.issues.is_empty())
+}
+
+fn browse(ctx: &Context, r: &mut explore::Report) -> Result<()> {
+    let mut dir = std::path::PathBuf::new();
+    let mut page = 0usize;
+    issues(&r.issues);
+    loop {
+        let mut rows: Vec<_> = r
+            .entries
+            .iter()
+            .filter(|(p, _)| p.parent() == Some(dir.as_path()))
+            .collect();
+        rows.sort_by_key(|(_, e)| std::cmp::Reverse(e.allocated_bytes));
+        println!(
+            "\nHome / {dir:?} · read only · allocated · page {}",
+            page + 1
+        );
+        for (i, (path, e)) in rows.iter().skip(page * 12).take(12).enumerate() {
+            println!(
+                "{:2}  {:>12}  {:?}{}",
+                i + 1,
+                format_bytes(e.allocated_bytes),
+                path.file_name().unwrap(),
+                if e.directory { "/" } else { "" }
+            );
+        }
+        let key = ask(
+            "Number to inspect · u up · n/b pages · p projects · a apps · d duplicates · q exit > ",
+        )?;
+        match key.as_str() {
+            "q" => return Ok(()),
+            "n" if (page + 1) * 12 < rows.len() => page += 1,
+            "b" => page = page.saturating_sub(1),
+            "u" => {
+                dir.pop();
+                page = 0
+            }
+            "p" | "a" => {
+                let hints = if key == "p" {
+                    &r.project_artifacts
+                } else {
+                    &r.possible_leftovers
+                };
+                println!("{} review items", hints.len());
+                for h in hints {
+                    println!(
+                        "{:?}  {} logical  {} risk · {:?} · {}",
+                        h.path,
+                        format_bytes(r.entries[&h.path].logical_bytes),
+                        h.risk,
+                        h.evidence,
+                        h.reason
+                    );
+                }
+            }
+            "d" => {
+                if r.duplicate_min_bytes.is_none() {
+                    if ask(
+                        "Cloud files may download. Read visible user files of at least 1 MiB to compare contents? Type yes > ",
+                    )? != "yes"
+                    {
+                        continue;
+                    }
+                    *r = explore::explore(ctx, Some(1048576))?;
+                    issues(&r.issues);
+                    dir.clear();
+                    page = 0;
+                }
+                println!("{} duplicate groups", r.duplicates.len());
+                for g in &r.duplicates {
+                    println!(
+                        "{:?} · {} logical overlap · {}",
+                        g.paths,
+                        format_bytes(g.redundant_logical_bytes),
+                        g.reason
+                    )
+                }
+            }
+            _ => {
+                if let Ok(n @ 1..=12) = key.parse::<usize>()
+                    && let Some((path, e)) = rows.get(page * 12 + n - 1)
+                {
+                    if e.directory {
+                        dir = (*path).clone();
+                        page = 0
+                    } else {
+                        println!(
+                            "{path:?} · {} logical · {} days · {}",
+                            format_bytes(e.logical_bytes),
+                            e.newest_days,
+                            e.reason
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

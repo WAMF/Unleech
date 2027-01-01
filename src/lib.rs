@@ -2,6 +2,7 @@
 pub mod cli;
 pub mod discovery;
 pub mod doctor;
+pub mod explore;
 pub mod platform;
 pub mod policy;
 pub mod providers;

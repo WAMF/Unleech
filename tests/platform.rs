@@ -151,3 +151,119 @@ fn narrow_developer_caches_and_recovery_on_both_layouts() {
         assert!(object.exists() && archive.exists());
     }
 }
+
+#[test]
+fn exploration_requires_evidence_and_equal_contents() {
+    assert_test_sandbox();
+    for (platform, root, launcher) in [
+        (
+            Platform::Macos,
+            "Library/Containers",
+            "Applications/Editor.app/Contents/Info.plist",
+        ),
+        (
+            Platform::Linux,
+            ".config",
+            ".local/share/applications/org.example.Editor.desktop",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context {
+            home: dir.path().to_owned(),
+            platform,
+        };
+        let put = |name: &str, data: &str| {
+            let p = ctx.home.join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, data).unwrap();
+            filetime::set_file_mtime(
+                p,
+                filetime::FileTime::from_unix_time(now() - 120 * 86400, 0),
+            )
+            .unwrap();
+        };
+        put("web/package.json", "{}");
+        put("web/node_modules/x", "abc");
+        put("Documents/target/only", "abd");
+        put("Documents/copy", "abc");
+        put(".hidden/copy", "abc");
+        put("Documents/shared", "abc");
+        fs::hard_link(
+            ctx.home.join("Documents/shared"),
+            ctx.home.join("Documents/alias"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            ctx.home.join("web/package.json"),
+            ctx.home.join("Documents/Cargo.toml"),
+        )
+        .unwrap();
+        put(&format!("{root}/org.example.Editor/settings"), "abc");
+        let r = explore::explore(&ctx, Some(3)).unwrap();
+        assert_eq!(r.project_artifacts.len(), 1);
+        assert_eq!(r.possible_leftovers.len(), 1);
+        assert_eq!(r.duplicates.len(), 1);
+        assert_eq!(r.duplicates[0].paths.len(), 2);
+        put(launcher, "hint");
+        assert!(
+            explore::explore(&ctx, None)
+                .unwrap()
+                .possible_leftovers
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn duplicate_budget_skips_large_sparse_files_and_refuses_shared_directories() {
+    assert_test_sandbox();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context {
+        home: dir.path().to_owned(),
+        platform: Platform::Linux,
+    };
+    let folder = ctx.home.join("Documents");
+    fs::create_dir(&folder).unwrap();
+    for name in ["one", "two"] {
+        fs::File::create(folder.join(name))
+            .unwrap()
+            .set_len(600 * 1024 * 1024)
+            .unwrap();
+    }
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert!(r.duplicates.is_empty());
+    assert!(r.issues.iter().any(|i| i.reason.contains("budget")));
+    for name in ["one", "two"] {
+        fs::write(folder.join(name), "identical").unwrap();
+    }
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o775)).unwrap();
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert!(r.duplicates.is_empty());
+    assert!(r.issues.iter().any(|i| i.reason.contains("group-writable")));
+}
+
+#[test]
+fn refused_first_copy_does_not_hide_readable_duplicates() {
+    use std::os::unix::fs::PermissionsExt;
+    assert_test_sandbox();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context {
+        home: dir.path().to_owned(),
+        platform: Platform::Linux,
+    };
+    for name in ["Archive", "Documents", "Downloads"] {
+        let folder = ctx.home.join(name);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.pdf"), "same").unwrap();
+    }
+    fs::set_permissions(ctx.home.join("Archive"), fs::Permissions::from_mode(0o775)).unwrap();
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert_eq!(r.issues.len(), 1);
+    assert_eq!(r.issues[0].path.as_deref(), Some("Archive/a.pdf"));
+    assert_eq!(r.duplicates.len(), 1);
+    assert_eq!(
+        r.duplicates[0].paths,
+        ["Documents/a.pdf", "Downloads/a.pdf"].map(std::path::PathBuf::from)
+    );
+}

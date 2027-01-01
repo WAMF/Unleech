@@ -33,6 +33,10 @@ def seed(home):
     put('.cache/electron/' + 'b' * 64 + '/electron-v31.0.0-linux-x64.zip', 16, 110)
     put('Downloads/studio-installer.AppImage', 42, 170)
     put('Projects/atlas/target/debug/atlas', 28, 72)
+    (home / 'Projects/atlas/Cargo.toml').write_text('[package]\nname = "atlas"\n')
+    put('.config/org.example.OldStudio/session.db', 2, 220)
+    put('Documents/brochure.pdf', 2, 30)
+    put('Desktop/brochure-copy.pdf', 2, 10)
     put('Videos/holiday.mp4', 36, 400)
     put('.local/share/Trash/files/archive.zip', 8, 41)
     put('.local/share/notes/work.db', 4, 250)
@@ -58,5 +62,5 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['shell']:
         print('Disposable demo shell. Try unleech discover --policy review.json --json or unleech. Type exit to reset.',flush=True)
         os.execv('/bin/sh', ['sh', '-i'])
-    print('Disposable Linux demo · 205 MiB eligible · 6 home · 7 system · q discards this session',flush=True)
+    print('Disposable Linux demo · 205 MiB eligible · 6 home · 7 system · 8 explorer (p projects, a apps, d duplicates) · q discards this session',flush=True)
     os.execvp('unleech', ['unleech'])

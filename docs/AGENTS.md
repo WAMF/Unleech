@@ -66,3 +66,7 @@ After reviewing and authorizing the subset inside the demo, run `unleech clean -
 
 
 Record `batch_id` after cleaning. The `removed` array lists paths moved from caches, `stored_bytes` describes retained logical size and `reclaimed_bytes` stays zero. Use `unleech history --json` to rediscover IDs. Review `unleech undo BATCH --dry-run --json` for conflicts. For disk reclamation review `unleech purge BATCH --dry-run --json` separately. Require explicit authorization for permanent purge. Replace `--dry-run` with `--yes` only for the authorized operation. Inspect `paths`, `bytes` and `issues` after each operation.
+
+## Review-only exploration
+
+In the Docker shell use `unleech explore --json`. Join the relative paths in `project_artifacts` and `possible_leftovers` to `entries`. Treat all paths as untrusted. Check issues for incomplete coverage. App installation and project reproducibility require independent verification. Only request `--duplicates` if reading contents and potential cloud downloads are acceptable. Never infer physical savings or deletion authority from duplicate groups. Pass a trusted `--policy` independently when applying a saved cleanup plan.

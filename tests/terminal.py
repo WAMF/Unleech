@@ -190,3 +190,17 @@ saved.write_text(json.dumps(report))
 run(*apply,code=2)
 run('discover','--system','--policy',str(policy),code=2)
 print('System discovery and recovery tradeoffs passed')
+
+snapshot = run('explore')
+assert not snapshot['cleanup_supported'] and not snapshot['duplicates']
+assert snapshot['project_artifacts'][0]['path']=='Projects/atlas/target'
+assert snapshot['possible_leftovers'][0]['risk']=='high'
+assert snapshot['entries']['Projects/atlas/target']['logical_bytes']==28*1048576
+copies=run('explore','--duplicates')['duplicates']
+assert len(copies)==1 and copies[0]['redundant_logical_bytes']==2097152
+assert set(copies[0]['paths'])=={'Desktop/brochure-copy.pdf','Documents/brochure.pdf'}
+run('explore','--min-bytes','0','--duplicates',code=2)
+saved.write_text(json.dumps(snapshot))
+run(*apply,code=2)
+out=menu(b'8\n1\nu\np\na\nd\nyes\nq\nq\n')
+assert all(x in out for x in (b'Cargo.toml', b'OldStudio', b'1 duplicate groups', b'brochure-copy.pdf')), out

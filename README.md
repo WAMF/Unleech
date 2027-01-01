@@ -148,4 +148,14 @@ Push/PR CI runs the Docker harness. Tags `v*` run the same gate on Linux x86_64 
 
 See [the plan](docs/PLAN.md) and [ADRs](docs/adr/) for scope and decisions.
 
+## Explore home storage
+
+In `./scripts/demo.sh` choose **8**. Open a numbered folder or file, use **u** for up and **n/b** for pages. **p** shows the Atlas build, **a** the old Studio settings, and **d** asks before comparing brochure copies. **q** returns to the menu.
+
+In the disposable demo shell use `unleech explore --json` for metadata or `unleech explore --duplicates --min-bytes 1048576 --json` to opt in to content reads. Keep paths private. Index `entries` by each finding's relative path for allocated and logical size. Directory totals include descendants. Never add overlapping views or submit this report to clean. Check issues and exit status 1 for partial results.
+
+- Project hints require a matching sibling manifest. Verify the build is reproducible and local edits are preserved.
+- Possible leftovers require an app-like ID and 90 days since the newest observed file. Only exact user desktop entries on Linux or matching user app bundle names on macOS suppress hints. System installs and alternate names are unknown. Treat all application data as valuable.
+- Duplicate matching defaults to 1 MiB and compares visible files below home subdirectories, excluding Library, Applications, hidden paths and shared inodes. Reading may download cloud files. The comparison budget is 10,000 pairs and 1 GiB of potential reads. Logical overlap is no guarantee of free space. No copy is designated for removal.
+
 A physical, owned home without symlink components or group or world write access is required. Homes through symlinks or under /var are unsupported. Group-writable subdirectories (common with umask 0002) permit metadata inventory only. Cleanup skips these providers with a diagnostic. Check sharing requirements before changing any permissions. World-writable directories are skipped entirely.
