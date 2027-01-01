@@ -18,7 +18,7 @@ pub enum Command {
     Scan(ScanArgs),
     /// Browse a read-only home snapshot with project and application evidence.
     Explore {
-        /// Opt in to bounded file content comparisons (visible user folders).
+        /// Opt in to bounded file content comparisons in visible user folders. Cloud files may download.
         #[arg(long)]
         duplicates: bool,
         #[arg(long,requires="duplicates",value_parser=clap::value_parser!(u64).range(1..))]

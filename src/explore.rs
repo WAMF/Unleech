@@ -69,7 +69,8 @@ fn hints(r: &mut Report) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if roots.iter().any(|root| parent == Path::new(root))
+        if !(r.platform == Platform::Macos && name.starts_with("com.apple."))
+            && roots.iter().any(|root| parent == Path::new(root))
             && e.newest_days >= 90
             && name.split('.').count() >= 3
             && name.split('.').all(|s| {
@@ -155,23 +156,33 @@ fn open(home: &SafeHome, (path, fp): &Candidate) -> io::Result<File> {
     check(&f, fp)?;
     Ok(f)
 }
-fn equal(home: &SafeHome, a: &Candidate, b: &Candidate) -> io::Result<bool> {
-    let mut left = open(home, a)?;
-    let mut right = open(home, b)?;
+enum Failure {
+    Reference(io::Error),
+    Incoming(io::Error),
+}
+fn equal(
+    home: &SafeHome,
+    a: &Candidate,
+    b: &Candidate,
+    budget: &mut u64,
+) -> std::result::Result<bool, Failure> {
+    let mut left = open(home, a).map_err(Failure::Reference)?;
+    let mut right = open(home, b).map_err(Failure::Incoming)?;
+    *budget -= 2 * a.1.bytes;
     let mut remaining = a.1.bytes;
     let mut x = [0; 16384];
     let mut y = [0; 16384];
     while remaining > 0 {
         let n = remaining.min(x.len() as u64) as usize;
-        left.read_exact(&mut x[..n])?;
-        right.read_exact(&mut y[..n])?;
+        left.read_exact(&mut x[..n]).map_err(Failure::Reference)?;
+        right.read_exact(&mut y[..n]).map_err(Failure::Incoming)?;
         if x[..n] != y[..n] {
             return Ok(false);
         }
         remaining -= n as u64;
     }
-    check(&left, &a.1)?;
-    check(&right, &b.1)?;
+    check(&left, &a.1).map_err(Failure::Reference)?;
+    check(&right, &b.1).map_err(Failure::Incoming)?;
     Ok(true)
 }
 fn compare(home: &SafeHome, buckets: BTreeMap<u64, Vec<Candidate>>, r: &mut Report) {
@@ -184,27 +195,47 @@ fn compare(home: &SafeHome, buckets: BTreeMap<u64, Vec<Candidate>>, r: &mut Repo
         }
         let mut groups: Vec<Vec<Candidate>> = vec![];
         'next: for file in files {
-            for group in &mut groups {
+            let mut index = 0;
+            while index < groups.len() {
+                let group = &mut groups[index];
                 if attempts == 0 || size > budget / 2 {
                     partial = true;
                     break 'next;
                 }
-                budget -= 2 * size;
+
                 attempts -= 1;
-                match equal(home, &group[0], &file) {
+                match equal(home, &group[0], &file, &mut budget) {
                     Ok(true) => {
                         group.push(file);
                         continue 'next;
                     }
-                    Ok(false) => (),
-                    Err(err) => {
+                    Ok(false) => index += 1,
+                    Err(Failure::Reference(err)) => {
+                        // Retry this candidate against a surviving representative.
+                        let failed = group.swap_remove(0);
+                        r.issues.push(issue(
+                            "duplicates",
+                            Some(failed.0.display().to_string()),
+                            err,
+                        ));
+                        if group.is_empty() {
+                            groups.swap_remove(index);
+                        }
+                    }
+                    Err(Failure::Incoming(err)) => {
                         r.issues
                             .push(issue("duplicates", Some(file.0.display().to_string()), err));
                         continue 'next;
                     }
                 }
             }
-            groups.push(vec![file]);
+            match open(home, &file) {
+                Ok(_) => groups.push(vec![file]),
+                Err(err) => {
+                    r.issues
+                        .push(issue("duplicates", Some(file.0.display().to_string()), err))
+                }
+            }
         }
         for group in groups.into_iter().filter(|g| g.len() > 1) {
             r.duplicates.push(Copies{

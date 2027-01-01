@@ -497,7 +497,7 @@ fn browse(ctx: &Context, r: &mut explore::Report) -> Result<()> {
             "d" => {
                 if r.duplicate_min_bytes.is_none() {
                     if ask(
-                        "Read visible user files of at least 1 MiB to compare contents? Type yes > ",
+                        "Cloud files may download. Read visible user files of at least 1 MiB to compare contents? Type yes > ",
                     )? != "yes"
                     {
                         continue;

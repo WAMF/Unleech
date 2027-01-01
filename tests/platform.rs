@@ -242,3 +242,28 @@ fn duplicate_budget_skips_large_sparse_files_and_refuses_shared_directories() {
     assert!(r.duplicates.is_empty());
     assert!(r.issues.iter().any(|i| i.reason.contains("group-writable")));
 }
+
+#[test]
+fn refused_first_copy_does_not_hide_readable_duplicates() {
+    use std::os::unix::fs::PermissionsExt;
+    assert_test_sandbox();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context {
+        home: dir.path().to_owned(),
+        platform: Platform::Linux,
+    };
+    for name in ["Archive", "Documents", "Downloads"] {
+        let folder = ctx.home.join(name);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.pdf"), "same").unwrap();
+    }
+    fs::set_permissions(ctx.home.join("Archive"), fs::Permissions::from_mode(0o775)).unwrap();
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert_eq!(r.issues.len(), 1);
+    assert_eq!(r.issues[0].path.as_deref(), Some("Archive/a.pdf"));
+    assert_eq!(r.duplicates.len(), 1);
+    assert_eq!(
+        r.duplicates[0].paths,
+        ["Documents/a.pdf", "Downloads/a.pdf"].map(std::path::PathBuf::from)
+    );
+}
