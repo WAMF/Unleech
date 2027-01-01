@@ -204,6 +204,14 @@ impl Walk<'_> {
 }
 
 pub fn discover(ctx: &Context, top: u32, policy: Option<Policy>) -> Result<Inventory> {
+    inventory(ctx, top, policy, |_, _, _| {})
+}
+pub(crate) fn inventory(
+    ctx: &Context,
+    top: u32,
+    policy: Option<Policy>,
+    mut observe: impl FnMut(&Path, &rustix::fs::Stat, &Finding),
+) -> Result<Inventory> {
     if let Some(p) = &policy {
         p.check()?
     }
@@ -299,6 +307,7 @@ pub fn discover(ctx: &Context, top: u32, policy: Option<Policy>) -> Result<Inven
                 decision,
                 reason: reason.into(),
             };
+            observe(path,m,&item);
             out.totals.count(&item);
             out.categories.entry(group).or_default().count(&item);
             out.decisions.entry(decision).or_default().count(&item);

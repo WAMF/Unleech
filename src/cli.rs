@@ -16,6 +16,14 @@ pub struct Cli {
 pub enum Command {
     /// Find old files in known cache locations; does not modify files.
     Scan(ScanArgs),
+    /// Browse a read-only home snapshot with project and application evidence.
+    Explore {
+        /// Opt in to bounded file content comparisons (visible user folders).
+        #[arg(long)]
+        duplicates: bool,
+        #[arg(long,requires="duplicates",value_parser=clap::value_parser!(u64).range(1..))]
+        min_bytes: Option<u64>,
+    },
     /// Rank home or system storage and explain cleanup decisions without changing files.
     Discover {
         /// Measure fixed system locations, always read-only.
