@@ -35,6 +35,18 @@ Eligible (logical size)   960.0 MiB
 
 ## Agent workflow
 
+For a small first review in the disposable demo shell, use the following commands.
+
+```sh
+umask 077
+unleech scan --local-only --min-age-days 60 --limit 20 --json > selected.json
+unleech clean --plan selected.json --dry-run --json
+```
+
+`--local-only` selects files recoverable without a network download. Currently only Linux thumbnails qualify. macOS returns an empty selection. `--limit N` keeps the largest N eligible files by logical size after filtering. Both flags apply to fresh scans and fresh cleanup. They constrain the resulting plan, while traversal still visits the selected providers. A saved plan already fixes the selection and cannot be combined with these flags. Check exit status, issues, paths and eligible bytes before approval. A fresh cleanup may select different files.
+
+For a separate review of package downloads, use the following workflow.
+
 ```sh
 unleech scan --provider npm,pip --json > plan.json
 unleech clean --plan plan.json --dry-run --json

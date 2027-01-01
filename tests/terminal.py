@@ -50,6 +50,17 @@ run('scan', '--provider', 'bad', code=2)
 run('scan', '--min-age-days', '0', code=2)
 assert len(run('doctor')['providers']) == 6
 saved = home / 'plan.json'
+local = run('scan', '--local-only', '--limit', '1')
+assert local['total_bytes'] == 1048576 and len(local['candidates']) == 1
+assert local['candidates'][0]['provider'] == 'thumbnails'
+assert sum(p['bytes'] for p in local['providers']) == local['total_bytes']
+assert run('scan', '--limit', '2')['total_bytes'] == 144 * 1048576
+assert run('clean', '--local-only', '--dry-run')['eligible_files'] == 1
+assert run('scan', '--provider', 'cargo', '--local-only')['total_bytes'] == 0
+run('scan','--limit','0',code=2)
+saved.write_text(json.dumps(local))
+run('clean','--plan',str(saved),'--limit','1','--dry-run',code=2)
+assert run('clean','--plan',str(saved),'--dry-run')['eligible_bytes'] == 1048576
 apply = ['clean', '--plan', str(saved), '--yes']
 for field, value in [('platform','macos'), ('home','/'), ('schema_version',2),
                      ('generated_at',0), ('min_age_days',0),

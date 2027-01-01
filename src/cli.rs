@@ -31,6 +31,12 @@ pub struct ScanArgs {
     pub provider: Vec<String>,
     #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=36500))]
     pub min_age_days: u32,
+    /// Only include files that can regenerate without downloads.
+    #[arg(long)]
+    pub local_only: bool,
+    /// Keep the largest N eligible files in this scan.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100000))]
+    pub limit: Option<u32>,
 }
 #[derive(Debug, Args)]
 pub struct CleanArgs {
@@ -44,6 +50,6 @@ pub struct CleanArgs {
         help = "Authorize deleting the reviewed eligible files"
     )]
     pub yes: bool,
-    #[arg(long, conflicts_with_all = ["provider", "min_age_days"], help = "Use a saved JSON scan; revalidate every candidate")]
+    #[arg(long, conflicts_with_all = ["provider", "min_age_days", "limit", "local_only"], help = "Use a saved JSON scan; revalidate every candidate")]
     pub plan: Option<PathBuf>,
 }

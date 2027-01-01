@@ -204,6 +204,32 @@ pub fn scan(ctx: &Context, selected: &[String], days: u32) -> Result<Plan> {
     Ok(plan)
 }
 
+/// Apply review filters before emitting a plan. Recount only retained files.
+pub fn scan_selected(ctx: &Context, args: &cli::ScanArgs) -> Result<Plan> {
+    let mut plan = scan(ctx, &args.provider, args.min_age_days)?;
+    if args.local_only {
+        plan.candidates
+            .retain(|c| c.recovery == "local_regeneration");
+    }
+    if let Some(n) = args.limit {
+        plan.candidates.truncate(n as usize);
+    }
+    if args.local_only || args.limit.is_some() {
+        plan.total_bytes = 0;
+        for provider in &mut plan.providers {
+            provider.files = 0;
+            provider.bytes = 0;
+            for c in plan.candidates.iter().filter(|c| c.provider == provider.id) {
+                provider.files += 1;
+                provider.bytes += c.fingerprint.bytes;
+            }
+            plan.total_bytes += provider.bytes;
+        }
+        plan.providers.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+    }
+    Ok(plan)
+}
+
 fn walk(
     home: &SafeHome,
     provider: &dyn Cleaner,

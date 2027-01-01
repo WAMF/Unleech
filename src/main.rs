@@ -65,6 +65,8 @@ fn run(cli: Cli) -> Result<bool> {
             "1" | "" => Command::Scan(ScanArgs {
                 provider: vec![],
                 min_age_days: 30,
+                local_only: false,
+                limit: None,
             }),
             "2" => {
                 let mut plan = scan(&ctx, &[], 30)?;
@@ -136,7 +138,7 @@ fn show(plan: &Plan, files: bool) {
 fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
     match cmd {
         Command::Scan(a) => {
-            let plan = scan(ctx, &a.provider, a.min_age_days)?;
+            let plan = scan_selected(ctx, &a)?;
             if json {
                 println!("{}", serde_json::to_string(&plan)?)
             } else {
@@ -181,7 +183,7 @@ fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
                 }
                 serde_json::from_slice(&bytes)?
             } else {
-                scan(ctx, &a.scan.provider, a.scan.min_age_days)?
+                scan_selected(ctx, &a.scan)?
             };
             review(ctx, plan, a.dry_run, a.yes, json)
         }

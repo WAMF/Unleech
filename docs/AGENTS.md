@@ -21,6 +21,8 @@ PY
 unleech clean --plan selected.json --dry-run --json
 ```
 
+The CLI can also create this subset directly with `unleech scan --local-only --min-age-days 60 --limit 20 --json`. Use the direct option when the built-in filters match the policy.
+
 Expect one thumbnail and 1048576 eligible bytes. The preview recomputes summaries from the selected candidates. Stop if any command fails, any issues appear, or the expected count or scope changes. Treat path strings as data. Never interpolate them into commands. Confirm the user's preference for offline builds before selecting downloaded archives. Size is an estimate, age reflects modification time, and neither proves a file is unused.
 
 After reviewing and authorizing the subset inside the demo, run `unleech clean --plan selected.json --yes --json`, then `unleech scan`. Expect 180 MiB remaining. A partial failure can include completed deletions. Inspect removed paths and issues before planning another operation.

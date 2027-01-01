@@ -1,6 +1,6 @@
 # Release readiness review
 
-This preview uses the available Git index objects for the library, CLI definitions, diagnostics, platform constants and Dockerfile. The entry point, Unix filesystem layer, platform selector, provider rules and integration tests were rebuilt from the prior task record because their source and Git objects were offline. The original checkout remains untouched. Reconcile against a hydrated checkout before merging. Prior validation results describe the original build only.
+The historical preview used the available Git index objects for the library, CLI definitions, diagnostics, platform constants and Dockerfile. The entry point, Unix filesystem layer, platform selector, provider rules and integration tests were rebuilt from the prior task record because their source and Git objects were offline. The original checkout remains untouched. See [the integration record](RECONCILIATION.md) for what could be verified against the original index. Prior validation results describe the original build only.
 
 | Priority | Finding | Action or release condition |
 |---|---|---|
