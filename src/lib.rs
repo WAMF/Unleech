@@ -3,6 +3,7 @@ pub mod cli;
 pub mod doctor;
 pub mod platform;
 pub mod providers;
+pub mod recovery;
 mod safety;
 
 use platform::Platform;
@@ -86,6 +87,8 @@ pub struct CleanReport {
     pub eligible_bytes: u64,
     pub eligible_files: usize,
     pub reclaimed_bytes: u64,
+    pub stored_bytes: u64,
+    pub batch_id: Option<String>,
     pub issues: Vec<Issue>,
 }
 
@@ -317,6 +320,9 @@ pub fn validate_plan(ctx: &Context, plan: &mut Plan) -> Result<()> {
             "plan expired or timestamp invalid; scan again (24-hour validity)".into(),
         ));
     }
+    validate_contents(ctx, plan)
+}
+fn validate_contents(ctx: &Context, plan: &mut Plan) -> Result<()> {
     if plan.candidates.len() > MAX_FILES {
         return Err(Error::Invalid("plan exceeds file limit".into()));
     }
@@ -377,6 +383,11 @@ pub fn clean(ctx: &Context, mut plan: Plan, dry_run: bool) -> Result<CleanReport
     validate_plan(ctx, &mut plan)?;
     let home = SafeHome::open(&ctx.home)?;
     let cutoff = cutoff(plan.min_age_days)?;
+    let batch = if dry_run || plan.candidates.is_empty() {
+        None
+    } else {
+        Some(recovery::Batch::create(&home, &plan)?)
+    };
     let mut report = CleanReport {
         schema_version: SCHEMA_VERSION,
         operation: "clean",
@@ -387,8 +398,10 @@ pub fn clean(ctx: &Context, mut plan: Plan, dry_run: bool) -> Result<CleanReport
         eligible_bytes: 0,
         eligible_files: 0,
         reclaimed_bytes: 0,
+        stored_bytes: 0,
+        batch_id: batch.as_ref().map(|b| b.id.clone()),
     };
-    for candidate in &mut report.plan.candidates {
+    for (index, candidate) in report.plan.candidates.iter_mut().enumerate() {
         let path = Path::new(&candidate.path);
         let result = if dry_run {
             home.metadata(path).and_then(|meta| {
@@ -404,7 +417,10 @@ pub fn clean(ctx: &Context, mut plan: Plan, dry_run: bool) -> Result<CleanReport
                 }
             })
         } else {
-            home.delete(path, &candidate.fingerprint, cutoff)
+            batch
+                .as_ref()
+                .expect("nonempty cleanup")
+                .store(&home, index, candidate, cutoff)
         };
         if result.is_ok() {
             report.eligible_files += 1;
@@ -412,7 +428,7 @@ pub fn clean(ctx: &Context, mut plan: Plan, dry_run: bool) -> Result<CleanReport
         }
         match result {
             Ok(()) if !dry_run => {
-                report.reclaimed_bytes += candidate.fingerprint.bytes;
+                report.stored_bytes += candidate.fingerprint.bytes;
                 report.removed.push(candidate.path.clone());
             }
             Ok(()) => {}
@@ -422,6 +438,12 @@ pub fn clean(ctx: &Context, mut plan: Plan, dry_run: bool) -> Result<CleanReport
                     .push(issue(&candidate.provider, Some(candidate.path.clone()), e))
             }
         }
+    }
+    if report.removed.is_empty()
+        && let Some(b) = batch
+    {
+        b.finish(&home)?;
+        report.batch_id = None;
     }
     Ok(report)
 }

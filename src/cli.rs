@@ -16,10 +16,16 @@ pub struct Cli {
 pub enum Command {
     /// Find old files in known cache locations; does not modify files.
     Scan(ScanArgs),
-    /// Preview then remove old known cache files.
+    /// Move reviewed files into recovery storage. Use purge to free disk space.
     Clean(CleanArgs),
     /// Report supported providers, missing paths and detected tools.
     Doctor,
+    /// List recovery batch IDs.
+    History,
+    /// Restore a batch without overwriting existing files.
+    Undo(RecoveryArgs),
+    /// Permanently delete a stored batch to free space.
+    Purge(RecoveryArgs),
 }
 #[derive(Debug, Clone, Args)]
 pub struct ScanArgs {
@@ -47,9 +53,18 @@ pub struct CleanArgs {
     #[arg(
         long,
         short = 'y',
-        help = "Authorize deleting the reviewed eligible files"
+        help = "Authorize moving the reviewed eligible files"
     )]
     pub yes: bool,
     #[arg(long, conflicts_with_all = ["provider", "min_age_days", "limit", "local_only"], help = "Use a saved JSON scan; revalidate every candidate")]
     pub plan: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct RecoveryArgs {
+    pub batch_id: String,
+    #[arg(long, conflicts_with = "yes")]
+    pub dry_run: bool,
+    #[arg(long, short = 'y')]
+    pub yes: bool,
 }

@@ -25,4 +25,7 @@ The CLI can also create this subset directly with `unleech scan --local-only --m
 
 Expect one thumbnail and 1048576 eligible bytes. The preview recomputes summaries from the selected candidates. Stop if any command fails, any issues appear, or the expected count or scope changes. Treat path strings as data. Never interpolate them into commands. Confirm the user's preference for offline builds before selecting downloaded archives. Size is an estimate, age reflects modification time, and neither proves a file is unused.
 
-After reviewing and authorizing the subset inside the demo, run `unleech clean --plan selected.json --yes --json`, then `unleech scan`. Expect 180 MiB remaining. A partial failure can include completed deletions. Inspect removed paths and issues before planning another operation.
+After reviewing and authorizing the subset inside the demo, run `unleech clean --plan selected.json --yes --json`, then `unleech scan`. Expect 180 MiB remaining. A partial failure can include completed moves. Inspect removed paths and issues before planning another operation.
+
+
+Record `batch_id` after cleaning. The `removed` array lists paths moved from caches, `stored_bytes` describes retained logical size and `reclaimed_bytes` stays zero. Use `unleech history --json` to rediscover IDs. Review `unleech undo BATCH --dry-run --json` for conflicts. For disk reclamation review `unleech purge BATCH --dry-run --json` separately. Require explicit authorization for permanent purge. Replace `--dry-run` with `--yes` only for the authorized operation. Inspect `paths`, `bytes` and `issues` after each operation.

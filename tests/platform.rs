@@ -37,6 +37,6 @@ fn mac_layout() {
     );
     let plan = scan(&ctx, &[], 30).unwrap();
     assert_eq!(plan.candidates.len(), 1);
-    assert_eq!(clean(&ctx, plan, false).unwrap().reclaimed_bytes, 4);
+    assert_eq!(clean(&ctx, plan, false).unwrap().stored_bytes, 4);
     assert!(brew.join("notes.tar.gz").exists());
 }

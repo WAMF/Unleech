@@ -75,7 +75,7 @@ for path in ['../invoice.pdf', '/etc/passwd', '.cache/thumbnails/../invoice.pdf'
     run(*apply, code=2)
 assert b'Cancelled' in menu(b'1\n2\ngradle\nno\nq\n')
 assert run('scan')['total_bytes'] == plan['total_bytes']
-assert b'Removed 1 files' in menu(b'2\ngradle\nyes\n1\nq\n')
+assert b'Stored 1 files' in menu(b'2\ngradle\nyes\n1\nq\n')
 assert run('scan')['total_bytes'] == 75 * 1048576
 saved.write_text(json.dumps(plan))
 assert run('clean','--plan',str(saved),'--dry-run',code=1)['eligible_bytes']==75*1048576
@@ -86,11 +86,34 @@ assert run('scan',code=1)['issues']
 pip = home / plan['candidates'][1]['path']
 pip.write_text('new')
 result = run(*apply, code=1)
-assert len(result['issues']) == 3 and result['reclaimed_bytes']==13*1048576, result
+assert len(result['issues']) == 3 and result['stored_bytes']==13*1048576, result
 assert pip.exists() and (home/'Documents/invoice.pdf').exists()
 assert (home/'.cache/pip/personal-notes.txt').exists()
 npm.unlink()
 (home / 'backup').rename(npm)
-assert run('clean','--yes')['reclaimed_bytes']==24*1048576
-assert run('clean','--yes')['reclaimed_bytes']==0
+assert run('clean','--yes')['stored_bytes']==24*1048576
+assert run('clean','--yes')['stored_bytes']==0
 print('Demo, PTY confirmation, agent workflow, forged plans, stale files and isolation passed')
+ids = run('history')['batches']
+assert len(ids) == 3
+batch = ids[0]
+run('purge', batch, code=2)
+run('undo', batch, code=2)
+run('undo', '../escape', '--yes', code=2)
+assert run('undo', batch, '--dry-run')['bytes'] == 24*1048576
+assert run('undo', batch, '--yes')['bytes'] == 24*1048576
+assert run('scan')['total_bytes'] == 24*1048576
+again = run('clean','--yes')
+assert again['reclaimed_bytes'] == 0
+batch = again['batch_id']
+assert run('purge',batch,'--dry-run')['bytes'] == 24*1048576
+assert run('purge',batch,'--yes')['bytes'] == 24*1048576
+assert batch not in run('history')['batches']
+run('undo',batch,'--yes',code=2)
+print('Recovery history, undo and permanent purge passed')
+assert b'undo  3 files' in menu(b'4\n1\nyes\nq\n')
+assert run('scan')['total_bytes'] == 13*1048576
+assert b'Cancelled' in menu(b'5\n1\nno\nq\n')
+assert len(run('history')['batches']) == 1
+assert b'purge  1 files' in menu(b'5\n1\nyes\nq\n')
+assert not run('history')['batches']

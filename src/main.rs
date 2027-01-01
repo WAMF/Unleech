@@ -57,10 +57,10 @@ fn run(cli: Cli) -> Result<bool> {
     }
     loop {
         println!(
-            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  q  Quit",
+            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  q  Quit",
             ctx.platform
         );
-        let command = match ask("Choose [1/2/3/q]: ")?.as_str() {
+        let command = match ask("Choose [1/2/3/4/5/q]: ")?.as_str() {
             "q" | "Q" => return Ok(true),
             "1" | "" => Command::Scan(ScanArgs {
                 provider: vec![],
@@ -94,6 +94,32 @@ fn run(cli: Cli) -> Result<bool> {
                 continue;
             }
             "3" => Command::Doctor,
+            action @ ("4" | "5") => {
+                let ids = recovery::history(&ctx)?;
+                if ids.is_empty() {
+                    println!("No recovery batches.");
+                    continue;
+                }
+                for (i, id) in ids.iter().enumerate() {
+                    println!("{}  {}", i + 1, id)
+                }
+                let Ok(n) = ask("Batch number (Enter cancels): ")?.parse::<usize>() else {
+                    continue;
+                };
+                let Some(id) = n.checked_sub(1).and_then(|i| ids.get(i)) else {
+                    continue;
+                };
+                let args = RecoveryArgs {
+                    batch_id: id.clone(),
+                    dry_run: false,
+                    yes: false,
+                };
+                if action == "4" {
+                    Command::Undo(args)
+                } else {
+                    Command::Purge(args)
+                }
+            }
             _ => continue,
         };
         execute(&ctx, command, false)?;
@@ -167,6 +193,24 @@ fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
             }
             Ok(!d.providers.iter().any(|p| p.status == "blocked"))
         }
+        Command::History => {
+            let ids = recovery::history(ctx)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"schema_version":1,"operation":"history","batches":ids})
+                )
+            } else if ids.is_empty() {
+                println!("No recovery batches.")
+            } else {
+                for id in ids {
+                    println!("{id}")
+                }
+            }
+            Ok(true)
+        }
+        Command::Undo(a) => recover(ctx, a, false, json),
+        Command::Purge(a) => recover(ctx, a, true, json),
         Command::Clean(a) => {
             let plan = if let Some(path) = a.plan {
                 let file = std::fs::OpenOptions::new()
@@ -203,7 +247,9 @@ fn review(ctx: &Context, mut plan: Plan, dry: bool, yes: bool, json: bool) -> Re
         if plan.candidates.is_empty() {
             return Ok(plan.issues.is_empty());
         }
-        if ask("Permanent deletion. Type 'yes' to confirm: ")? != "yes" {
+        if ask("Move to recovery storage. Disk space remains in use. Type 'yes' to confirm: ")?
+            != "yes"
+        {
             println!("Cancelled.");
             return Ok(plan.issues.is_empty());
         }
@@ -220,12 +266,63 @@ fn review(ctx: &Context, mut plan: Plan, dry: bool, yes: bool, json: bool) -> Re
             )
         } else {
             println!(
-                "Removed {} files ({})",
+                "Stored {} files ({}). No disk space freed.",
                 report.removed.len(),
-                format_bytes(report.reclaimed_bytes)
-            )
+                format_bytes(report.stored_bytes)
+            );
+            if let Some(id) = &report.batch_id {
+                println!("Restore with unleech undo {id} or free space with unleech purge {id}")
+            }
         }
         issues(&report.issues[report.plan.issues.len()..])
+    }
+    Ok(report.issues.is_empty())
+}
+
+fn recover(ctx: &Context, a: RecoveryArgs, purge: bool, json: bool) -> Result<bool> {
+    if !a.yes && !a.dry_run && (json || !tty()) {
+        return Err(Error::Invalid(
+            "use --dry-run to review, then --yes to authorize".into(),
+        ));
+    }
+    if !json && !a.yes && !a.dry_run {
+        let preview = recovery::recover(ctx, &a.batch_id, purge, true)?;
+        for path in &preview.paths {
+            println!("{path:?}")
+        }
+        issues(&preview.issues);
+        let action = if purge {
+            "Permanently purge"
+        } else {
+            "Restore"
+        };
+        if ask(&format!(
+            "{action} {} files ({})? Type 'yes' to confirm: ",
+            preview.paths.len(),
+            format_bytes(preview.bytes)
+        ))? != "yes"
+        {
+            println!("Cancelled.");
+            return Ok(true);
+        }
+    }
+    let report = recovery::recover(ctx, &a.batch_id, purge, a.dry_run)?;
+    if json {
+        println!("{}", serde_json::to_string(&report)?)
+    } else {
+        if a.dry_run {
+            for p in &report.paths {
+                println!("{p:?}")
+            }
+        }
+        println!(
+            "{}{}  {} files ({})",
+            if a.dry_run { "Dry run · " } else { "" },
+            report.operation,
+            report.paths.len(),
+            format_bytes(report.bytes)
+        );
+        issues(&report.issues)
     }
     Ok(report.issues.is_empty())
 }

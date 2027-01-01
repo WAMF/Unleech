@@ -1,4 +1,4 @@
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, openat, statat, unlinkat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, openat, statat};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
@@ -73,7 +73,7 @@ fn descend(mut dir: File, path: &Path, owned: bool) -> io::Result<File> {
     }
     Ok(dir)
 }
-pub(crate) struct SafeHome(File);
+pub(crate) struct SafeHome(pub(crate) File);
 impl SafeHome {
     pub fn open(path: &Path) -> io::Result<Self> {
         let s = path
@@ -110,7 +110,7 @@ impl SafeHome {
     pub fn directory(&self, path: &Path) -> io::Result<File> {
         descend(self.0.try_clone()?, path, true)
     }
-    fn parent<'a>(&self, path: &'a Path) -> io::Result<(File, &'a std::ffi::OsStr)> {
+    pub(crate) fn parent<'a>(&self, path: &'a Path) -> io::Result<(File, &'a std::ffi::OsStr)> {
         if !normal_relative(path) {
             return Err(invalid("invalid path"));
         }
@@ -122,15 +122,6 @@ impl SafeHome {
     pub fn metadata(&self, path: &Path) -> io::Result<Stat> {
         let (parent, name) = self.parent(path)?;
         Ok(statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?)
-    }
-    pub fn delete(&self, path: &Path, expected: &Fingerprint, cutoff: i64) -> io::Result<()> {
-        let (parent, name) = self.parent(path)?;
-        let meta = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if !eligible(&meta, cutoff) || Fingerprint::of(&meta) != *expected {
-            return Err(invalid("file changed or no longer eligible"));
-        }
-        unlinkat(parent, name, AtFlags::empty())?;
-        Ok(())
     }
 }
 pub fn eligible(meta: &Stat, cutoff: i64) -> bool {

@@ -6,7 +6,7 @@ A small Rust CLI for reviewing and removing old, known cache files on Linux and 
 
 ## Disposable demo
 
-From the repository root run `./scripts/demo.sh`. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
+From the repository root run `./scripts/demo.sh`. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB eligible. Choose 4 and select batch 1 to restore Gradle, or 5 to permanently purge it. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
 
 Use `./scripts/demo.sh shell` for the [agent walkthrough](docs/AGENTS.md). See the [release review](docs/REVIEW.md) before considering real data. Validation from the original checkout is historical.
 
@@ -53,9 +53,23 @@ unleech clean --plan plan.json --dry-run --json
 unleech clean --plan plan.json --yes --json
 ```
 
-JSON stdout is one document with `schema_version: 1`, operation and structured results/errors. `scan` includes home, platform, minimum age, provider summaries, per-file fingerprints/reasons and issues. `clean` includes the revalidated plan, removed paths, reclaimed bytes and issues. Paths are relative to the recorded home. `doctor` lists provider IDs, availability and discovery-only integrations. Help/version retain normal CLI text. Never use prose output as a parser contract.
+JSON stdout is one document with `schema_version: 1`, operation and structured results/errors. `scan` includes home, platform, minimum age, provider summaries, per-file fingerprints/reasons and issues. `clean` includes the revalidated plan, paths moved out of caches, recovery batch ID, stored bytes and issues. Paths are relative to the recorded home. `doctor` lists provider IDs, availability and discovery-only integrations. Help/version retain normal CLI text. Never use prose output as a parser contract.
 
 Exit codes: **0** complete, **1** partial/provider failure, **2** invalid request or fatal error. JSON never prompts. Real JSON cleanup requires `--yes`. Plans expire after 24 hours, cannot be combined with scan filters and are treated as untrusted input. Changes since scanning are skipped and reported. A plan is a review mechanism, not a cryptographically signed authorization token.
+
+## Recover files or release disk space
+
+**Clean moves files into private storage under `~/.unleech-recovery`. Disk space stays in use until you purge the batch.** Each successful cleanup prints a batch ID. Use `history` to find it again. In the demo shell, replace BATCH with that ID and choose one outcome.
+
+```sh
+unleech history
+unleech undo BATCH --dry-run
+unleech undo BATCH
+```
+
+To permanently free the stored space instead, review `unleech purge BATCH --dry-run` and confirm `unleech purge BATCH`. JSON callers must supply `--yes` for either mutation. There is no automatic expiration or permanent fallback. Logical file sizes can differ from actual free space.
+
+Undo skips existing destinations and unavailable parent directories. Resolve the conflict and retry the same ID. Successfully restored files leave the batch. The 24-hour scan limit does not expire recovery. Recovery requires same-filesystem exclusive rename and locking support. See [ADR 0004](docs/adr/0004-recovery.md) for interruption and trust limits.
 
 ## Providers
 
@@ -76,9 +90,9 @@ System temp/logs, package-manager cleanup, orphaned packages, Flatpak, Snap, Doc
 - Read-only scan and dry-run; real cleanup requires confirmation or explicit `--yes`.
 - Only regular, current-user-owned, single-link files older than the requested cutoff within known provider paths.
 - Never recursively delete directories or follow symlinks. Unknown locations, protected roots, special files and hard links are excluded.
-- Descriptor-relative directory traversal and deletion resist ancestor symlink substitution. File identity, size and timestamps are checked immediately before unlink.
+- Descriptor-relative directory traversal and deletion resist ancestor symlink substitution. File identity, size and timestamps are checked immediately before moving into recovery.
 - Failures are isolated and reported, including incomplete scans; empty directories remain. No sudo, external cleanup commands or automatic package/container pruning.
-- Deletion is permanent, with no trash/undo. Stop active package installs/builds before cleanup. Age uses modification time, which does not prove a file is unused. Re-downloads may be necessary.
+- Only purge is permanent. Stop active package installs/builds before cleanup. Age uses modification time, which does not prove a file is unused. Re-downloads may be necessary.
 - Same-user hostile concurrent replacement between the final check and unlink is outside the safety guarantee; Unix offers no portable atomic conditional unlink. See [ADR 0002](docs/adr/0002-conservative-file-plans.md).
 
 ## Development and tests — Docker only

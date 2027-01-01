@@ -163,3 +163,77 @@ fn selection_and_summary_revalidation() {
     assert_eq!(r.plan.total_bytes, 3);
     assert_ne!(r.plan.candidates[0].reason, "bogus");
 }
+
+#[test]
+fn undo_keeps_replacements_and_retries_only_conflicts() {
+    let (_dir, c) = fixture();
+    let f = old(&c, CARGO);
+    let g = old(&c, GRADLE);
+    let id = clean(&c, plan(&c), false).unwrap().batch_id.unwrap();
+    fs::write(&f, "replacement").unwrap();
+    let report = recovery::recover(&c, &id, false, false).unwrap();
+    assert_eq!(report.paths, vec![GRADLE]);
+    assert_eq!(report.issues.len(), 1);
+    assert_eq!(fs::read(g).unwrap(), b"old");
+    assert_eq!(fs::read(&f).unwrap(), b"replacement");
+    fs::rename(&f, c.home.join("keep")).unwrap();
+    assert_eq!(
+        recovery::recover(&c, &id, false, false).unwrap().paths,
+        vec![CARGO]
+    );
+    assert_eq!(fs::read(f).unwrap(), b"old");
+    assert!(recovery::history(&c).unwrap().is_empty());
+}
+#[test]
+fn recovery_resists_link_substitution_and_stale_payloads() {
+    let (_dir, c) = fixture();
+    let file = old(&c, CARGO);
+    let root = c.home.join(".unleech-recovery");
+    symlink(&c.home, &root).unwrap();
+    assert!(clean(&c, plan(&c), false).is_err());
+    assert!(file.exists());
+    fs::remove_file(&root).unwrap();
+    let id = clean(&c, plan(&c), false).unwrap().batch_id.unwrap();
+    let payload = root.join(&id).join("0");
+    symlink(&payload, &file).unwrap();
+    assert_eq!(
+        recovery::recover(&c, &id, false, false)
+            .unwrap()
+            .issues
+            .len(),
+        1
+    );
+    fs::remove_file(&file).unwrap();
+    fs::write(&payload, "changed").unwrap();
+    assert_eq!(
+        recovery::recover(&c, &id, true, false)
+            .unwrap()
+            .issues
+            .len(),
+        1
+    );
+    assert!(payload.exists());
+}
+#[test]
+fn recovery_outlives_plan_and_rejects_tampering() {
+    let (_dir, c) = fixture();
+    let file = old(&c, CARGO);
+    clean(&c, plan(&c), true).unwrap();
+    assert!(!c.home.join(".unleech-recovery").exists());
+    let id = clean(&c, plan(&c), false).unwrap().batch_id.unwrap();
+    let dir = c.home.join(".unleech-recovery").join(&id);
+    let lock = fs::File::open(&dir).unwrap();
+    lock.try_lock().unwrap();
+    assert!(recovery::recover(&c, &id, true, false).is_err());
+    drop(lock);
+    let manifest = dir.join("plan.json");
+    let mut saved: Plan = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    saved.generated_at -= 86400 * 7;
+    saved.candidates[0].path = "../outside".into();
+    fs::write(&manifest, serde_json::to_vec(&saved).unwrap()).unwrap();
+    assert!(recovery::recover(&c, &id, false, false).is_err());
+    saved.candidates[0].path = CARGO.into();
+    fs::write(&manifest, serde_json::to_vec(&saved).unwrap()).unwrap();
+    assert_eq!(recovery::recover(&c, &id, false, false).unwrap().bytes, 3);
+    assert!(file.exists());
+}
