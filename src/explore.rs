@@ -66,7 +66,9 @@ fn hints(r: &mut Report) {
         let Some(parent) = path.parent() else {
             continue;
         };
-        let name = path.file_name().unwrap().to_str().unwrap();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         if roots.iter().any(|root| parent == Path::new(root))
             && e.newest_days >= 90
             && name.split('.').count() >= 3
@@ -83,7 +85,12 @@ fn hints(r: &mut Report) {
                 Platform::Macos => r.entries.contains_key(Path::new(&bundle)),
             };
             if !installed {
-                r.possible_leftovers.push(Hint{path:path.clone(),evidence:format!("App-like ID, newest observed file {} days old, no exact user launcher or bundle hint",e.newest_days),risk:"high",reason:"Installation unknown. Verify system and user installs and back up settings, databases and documents before considering removal."});
+                r.possible_leftovers.push(Hint{
+path:path.clone(),
+evidence:format!("App-like ID, newest observed file {} days old, no exact user launcher or bundle hint",e.newest_days),
+risk:"high",
+reason:"Installation unknown. Verify system and user installs and back up settings, databases and documents before considering removal.",
+});
             }
         }
         if !visible(parent)
@@ -112,7 +119,12 @@ fn hints(r: &mut Report) {
             .map(|m| parent.join(m))
             .find(|m| r.entries.get(m).is_some_and(|e| !e.directory))
         {
-            r.project_artifacts.push(Hint{path:path.clone(),evidence:format!("Sibling {}",marker.display()),risk:"medium",reason:"May contain local changes or release builds. Verify sources, lockfiles, network access and rebuild cost."});
+            r.project_artifacts.push(Hint{
+path:path.clone(),
+evidence:format!("Sibling {}",marker.display()),
+risk:"medium",
+reason:"May contain local changes or release builds. Verify sources, lockfiles, network access and rebuild cost.",
+});
         }
     }
 }
@@ -195,7 +207,11 @@ fn compare(home: &SafeHome, buckets: BTreeMap<u64, Vec<Candidate>>, r: &mut Repo
             groups.push(vec![file]);
         }
         for group in groups.into_iter().filter(|g| g.len() > 1) {
-            r.duplicates.push(Copies{redundant_logical_bytes:size*(group.len()-1) as u64,paths:group.into_iter().map(|f|f.0).collect(),reason:"Byte-identical at comparison. Copies may serve separate purposes or share physical storage. Verify backups and references."});
+            r.duplicates.push(Copies{
+redundant_logical_bytes:size*(group.len()-1) as u64,
+paths:group.into_iter().map(|f|f.0).collect(),
+reason:"Byte-identical at comparison. Copies may serve separate purposes or share physical storage. Verify backups and references.",
+});
         }
     }
     if partial {

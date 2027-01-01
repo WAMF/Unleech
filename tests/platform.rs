@@ -213,3 +213,32 @@ fn exploration_requires_evidence_and_equal_contents() {
         );
     }
 }
+
+#[test]
+fn duplicate_budget_skips_large_sparse_files_and_refuses_shared_directories() {
+    assert_test_sandbox();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context {
+        home: dir.path().to_owned(),
+        platform: Platform::Linux,
+    };
+    let folder = ctx.home.join("Documents");
+    fs::create_dir(&folder).unwrap();
+    for name in ["one", "two"] {
+        fs::File::create(folder.join(name))
+            .unwrap()
+            .set_len(600 * 1024 * 1024)
+            .unwrap();
+    }
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert!(r.duplicates.is_empty());
+    assert!(r.issues.iter().any(|i| i.reason.contains("budget")));
+    for name in ["one", "two"] {
+        fs::write(folder.join(name), "identical").unwrap();
+    }
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o775)).unwrap();
+    let r = explore::explore(&ctx, Some(1)).unwrap();
+    assert!(r.duplicates.is_empty());
+    assert!(r.issues.iter().any(|i| i.reason.contains("group-writable")));
+}
