@@ -12,7 +12,18 @@ FROM source AS build
 RUN cargo build --locked --release
 
 
+# Only the verification image needs Dart. Fetch packages before isolation.
+FROM dart:stable AS quality-deps
+ENV PUB_CACHE=/opt/pub DART_SUPPRESS_ANALYTICS=true
+WORKDIR /quality
+COPY tests/quality/pubspec.yaml ./
+RUN dart pub get --no-precompile
+
 FROM source AS test
+COPY --from=quality-deps /usr/lib/dart /usr/lib/dart
+COPY --from=quality-deps /opt/pub /opt/pub
+COPY --from=quality-deps /quality/pubspec.lock tests/quality/
+ENV PATH="/usr/lib/dart/bin:${PATH}" PUB_CACHE=/opt/pub DART_SUPPRESS_ANALYTICS=true
 RUN touch /opt/unleech-test-sandbox
 USER 10001:10001
 ENV UNLEECH_TEST_SANDBOX=1 HOME=/tmp/home CARGO_TARGET_DIR=/tmp/target

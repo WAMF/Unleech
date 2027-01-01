@@ -11,3 +11,7 @@
 !scripts/
 !scripts/in-container.sh
 !scripts/demo.py
+!tests/quality/
+!tests/quality/pubspec.yaml
+!tests/quality/tool/
+!tests/quality/tool/throwback.dart

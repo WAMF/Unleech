@@ -1,0 +1,8 @@
+name: unleech_quality
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  throwback: 0.1.0
+dev_dependencies:
+  dallow: 0.5.0

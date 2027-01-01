@@ -23,3 +23,5 @@ target
 /dist/
 /plan.json
 /selected.json
+/tests/quality/.dart_tool/
+/tests/quality/.throwback/

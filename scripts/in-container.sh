@@ -12,3 +12,8 @@ cargo build --offline --locked --release
 cargo check --offline --locked --target x86_64-apple-darwin
 cargo check --offline --locked --target aarch64-apple-darwin
 python3 tests/terminal.py /tmp/target/release/unleech
+cd tests/quality
+dart pub get --offline --enforce-lockfile --no-precompile
+dart analyze --fatal-infos
+dart run dallow:dallow analyze . --fail-on warning
+dart tool/throwback.dart explore recovery --strict --max-cases 100
