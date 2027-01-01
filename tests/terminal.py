@@ -5,7 +5,7 @@ from pathlib import Path
 import pty
 import subprocess
 import sys
-import time
+import select
 
 assert Path('/.dockerenv').exists() and Path('/opt/unleech-test-sandbox').exists()
 assert os.environ['UNLEECH_TEST_SANDBOX'] == '1'
@@ -29,11 +29,19 @@ def menu(keys):
     try:
         with subprocess.Popen([exe], stdin=slave, stdout=slave, stderr=slave, env=env) as proc:
             os.write(master, keys)
+            transcript = bytearray()
             try:
-                assert proc.wait(timeout=5) == 0
+                for _ in range(100):
+                    if select.select([master], [], [], 0.1)[0]:
+                        transcript.extend(os.read(master, 8192))
+                    if proc.poll() is not None:
+                        break
+                assert proc.wait(timeout=1) == 0, transcript
             finally:
                 proc.kill()
-            return os.read(master, 8192)
+            while select.select([master], [], [], 0.1)[0]:
+                transcript.extend(os.read(master, 8192))
+            return bytes(transcript)
     finally:
         os.close(slave)
         os.close(master)
@@ -145,6 +153,7 @@ assert not run('history')['batches']
 assert b'Home inventory' in menu(b'6\nq\n')
 inventory = run('discover','--top','50')
 assert inventory['totals']['eligible_bytes'] == 37*1048576
+assert any('standalone application' in f['reason'] and f['decision']=='review' for f in inventory['largest'])
 assert inventory['categories']['downloads']['logical_bytes'] == 42*1048576
 assert inventory['categories']['media']['eligible_bytes'] == 0
 assert inventory['categories']['development']['eligible_bytes'] == 0

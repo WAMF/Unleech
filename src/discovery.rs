@@ -94,6 +94,21 @@ fn category(platform: Platform, path: &Path) -> &'static str {
         "other"
     }
 }
+fn installer(platform: Platform, path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match platform {
+        Platform::Linux => matches!(
+            ext.as_str(),
+            "deb" | "rpm" | "appimage" | "flatpakref" | "snap"
+        ),
+        Platform::Macos => matches!(ext.as_str(), "dmg" | "pkg" | "mpkg"),
+    }
+}
+
 fn explanation(group: &str) -> &'static str {
     match group {
         "recovery" => "Retained for undo. Review the batch with history and purge --dry-run.",
@@ -266,6 +281,8 @@ pub fn discover(ctx: &Context, top: u32, policy: Option<Policy>) -> Result<Inven
                         "Failed safety checks or absent from the scan snapshot.",
                     )
                 }
+            } else if group == "downloads" && installer(ctx.platform, path) {
+                ("review", "Possible installer or standalone application. Check offline needs and replacement availability.")
             } else if matches!(group, "downloads" | "development" | "trash") {
                 ("review", explanation(group))
             } else {

@@ -6,7 +6,7 @@ A small Rust CLI for reviewing and removing old, known cache files on Linux and 
 
 ## Disposable demo
 
-From the repository root run `./scripts/demo.sh`. Choose 6 to compare disk usage across caches, media, downloads, application data, trash and build artifacts. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB eligible. Choose 4 and select batch 1 to restore Gradle, or 5 to permanently purge it. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
+From the repository root run `./scripts/demo.sh`. Choose 6 to compare disk usage across caches, media, downloads, application data, trash and build artifacts. Choose 7 to review system storage including a 12 MiB synthetic runtime in a separate disposable volume. Choose 1 to see 205 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 99 MiB eligible. Choose 4 and select batch 1 to restore Gradle, or 5 to permanently purge it. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
 
 Use `./scripts/demo.sh shell` for the [agent walkthrough](docs/AGENTS.md). See the [release review](docs/REVIEW.md) before considering real data. Validation from the original checkout is historical.
 
@@ -46,6 +46,17 @@ In the disposable demo shell, try `unleech discover --top 10`, then `unleech dis
 
 `--top` controls the displayed count from 1 to 1000. Totals include all visited files. Hard links count once under the first path visited. Symlinks and special files are skipped. Allocated space is an estimate on compressed, cloned, sparse and snapshot-backed volumes. Eligible bytes describe logical size. The inventory excludes space outside HOME. Unreadable or unsafe directories, other devices, non-UTF-8 paths, depth beyond 64 and the 100,000-entry traversal limit can produce partial results with exit code 1. Inventory output cannot be used as a cleanup plan.
 
+## System storage
+
+Run `unleech discover --system --json` inside the demo shell or choose 7. The system inventory measures fixed locations independently of the home report. It reports directory totals and maintenance guidance without listing individual system filenames. It never prompts for privileges or supplies cleanup candidates.
+
+| Platform | Locations covered |
+| --- | --- |
+| Linux | Package caches and state, logs, Docker and Podman storage, Flatpak and Snap, temporary directories, /usr and /opt |
+| macOS | Applications, system applications, shared caches, developer tools, logs, application support, temporary directories and common Homebrew prefixes |
+
+The totals cover these locations only. Do not add them to home totals because roots can overlap. Each location has a 100,000-entry and 64-level budget. Symlinks and nested device changes are skipped. A partial measurement returns exit 1 and includes the first issue and skipped count. Missing locations are marked absent. Treat partial totals as lower bounds. Installed software, container volumes and logs require owner review. Never infer permission to delete from size.
+
 ## Agent workflow
 
 For a small first review in the disposable demo shell, use the following commands.
@@ -56,7 +67,7 @@ unleech scan --local-only --min-age-days 60 --limit 20 --json > selected.json
 unleech clean --plan selected.json --dry-run --json
 ```
 
-`--local-only` selects files recoverable without a network download. Currently only Linux thumbnails qualify. macOS returns an empty selection. `--limit N` keeps the largest N eligible files by logical size after filtering. Both flags apply to fresh scans and fresh cleanup. They constrain the resulting plan, while traversal still visits the selected providers. A saved plan already fixes the selection and cannot be combined with these flags. Check exit status, issues, paths and eligible bytes before approval. A fresh cleanup may select different files.
+`--local-only` selects files recoverable without a network download. Go build cache entries qualify on both platforms, plus thumbnails on Linux. `--limit N` keeps the largest N eligible files by logical size after filtering. Both flags apply to fresh scans and fresh cleanup. They constrain the resulting plan, while traversal still visits the selected providers. A saved plan already fixes the selection and cannot be combined with these flags. Check exit status, issues, paths and eligible bytes before approval. A fresh cleanup may select different files.
 
 For a separate review of package downloads, use the following workflow.
 
@@ -93,6 +104,8 @@ Undo skips existing destinations and unavailable parent directories. Resolve the
 | yarn | `.cache/yarn/v6` | `Library/Caches/Yarn/v6` | Yarn classic tarballs |
 | gradle | `.gradle/wrapper/dists` | same | Matching distribution ZIPs |
 | cargo | `.cargo/registry/cache` | same | crates.io index archives |
+| go-build | `.cache/go-build` | `Library/Caches/go-build` | Matching hex shard and 64-digit Go action or data key |
+| electron | `.cache/electron` | `Library/Caches/electron` | Versioned Linux or Darwin runtime ZIP in a 64-digit hash directory |
 | thumbnails | `.cache/thumbnails` | — | Hashed PNG thumbnails |
 | homebrew | — | `Library/Caches/Homebrew/downloads` | Hash-prefixed tar.gz downloads |
 
