@@ -16,6 +16,13 @@ pub struct Cli {
 pub enum Command {
     /// Find old files in known cache locations; does not modify files.
     Scan(ScanArgs),
+    /// Rank home storage and explain cleanup decisions without changing files.
+    Discover {
+        #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u32).range(1..=1000))]
+        top: u32,
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
     /// Move reviewed files into recovery storage. Use purge to free disk space.
     Clean(CleanArgs),
     /// Report supported providers, missing paths and detected tools.
@@ -43,6 +50,9 @@ pub struct ScanArgs {
     /// Keep the largest N eligible files in this scan.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100000))]
     pub limit: Option<u32>,
+    /// Restrict eligible caches using a JSON policy file.
+    #[arg(long)]
+    pub policy: Option<PathBuf>,
 }
 #[derive(Debug, Args)]
 pub struct CleanArgs {

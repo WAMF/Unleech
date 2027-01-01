@@ -5,3 +5,7 @@ pub const EXTRA: (&str, &str, &str) = (
     "Homebrew downloads",
     "Library/Caches/Homebrew/downloads",
 );
+
+pub const CACHES: &str = "Library/Caches";
+pub const TRASH: &str = ".Trash";
+pub const SUPPORT: &str = "Library/Application Support";

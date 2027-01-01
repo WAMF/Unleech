@@ -1,4 +1,5 @@
 """Disposable Linux demo. The harness imports seed() for end-to-end checks."""
+import json
 import os
 from pathlib import Path
 import time
@@ -28,6 +29,14 @@ def seed(home):
     put(cargo + 'syn-2.0.70.crate', 3, 184)
     put(cargo + 'serde-1.0.210.crate', 1, 2)
     put('.cache/thumbnails/large/' + 'd' * 32 + '.png', 1, 90)
+    put('Downloads/studio-installer.AppImage', 42, 170)
+    put('Projects/atlas/target/debug/atlas', 28, 72)
+    put('Videos/holiday.mp4', 36, 400)
+    put('.local/share/Trash/files/archive.zip', 8, 41)
+    put('.local/share/notes/work.db', 4, 250)
+    policy = dict(schema_version=1, providers=['pip', 'cargo', 'thumbnails', 'homebrew'],
+                  allow_downloads=True, min_age_days=60, max_files=2, max_bytes=41943040)
+    (home / 'review.json').write_text(json.dumps(policy, indent=2))
     doc = put('Documents/invoice.pdf', 1, 350)
     put('.cache/pip/personal-notes.txt', 1, 300)
     (home / cargo / 'secret-1.crate').symlink_to(doc)
@@ -39,7 +48,7 @@ if __name__ == '__main__':
     seed(guest)
     os.chdir(guest)
     if sys.argv[1:] == ['shell']:
-        print('Disposable demo shell. Try unleech scan --json or unleech. Type exit to reset.',flush=True)
+        print('Disposable demo shell. Try unleech discover --policy review.json --json or unleech. Type exit to reset.',flush=True)
         os.execv('/bin/sh', ['sh', '-i'])
-    print('Disposable Linux demo · 181 MiB eligible · q discards this session',flush=True)
+    print('Disposable Linux demo · 181 MiB eligible · choose 6 for discovery · q discards this session',flush=True)
     os.execvp('unleech', ['unleech'])

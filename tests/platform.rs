@@ -40,3 +40,66 @@ fn mac_layout() {
     assert_eq!(clean(&ctx, plan, false).unwrap().stored_bytes, 4);
     assert!(brew.join("notes.tar.gz").exists());
 }
+
+#[test]
+fn discovery_respects_platform_and_offline_policy() {
+    assert_test_sandbox();
+    for (platform, cache, trash, support, artifact) in [
+        (
+            Platform::Macos,
+            "Library/Caches",
+            ".Trash",
+            "Library/Application Support",
+            "Library/Developer/Xcode/DerivedData",
+        ),
+        (
+            Platform::Linux,
+            ".cache",
+            ".local/share/Trash",
+            ".local/share",
+            "Projects/blog/node_modules",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context {
+            home: dir.path().to_owned(),
+            platform,
+        };
+        for folder in [cache, trash, support, artifact] {
+            let path = ctx.home.join(folder);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("data"), "abc").unwrap();
+        }
+        let folder = ctx.home.join(cache).join("pip/http-v2/a/b/c/d/e");
+        fs::create_dir_all(&folder).unwrap();
+        let body = folder.join(format!("abcde{}.body", "1".repeat(51)));
+        fs::write(&body, "pip").unwrap();
+        filetime::set_file_mtime(
+            body,
+            filetime::FileTime::from_unix_time(now() - 86400 * 50, 0),
+        )
+        .unwrap();
+        let policy = policy::Policy {
+            schema_version: 1,
+            providers: vec!["pip".into(), "homebrew".into(), "thumbnails".into()],
+            min_age_days: 40,
+            allow_downloads: false,
+            max_files: 2,
+            max_bytes: 50,
+        };
+        let report = discovery::discover(&ctx, 10, Some(policy)).unwrap();
+        assert_eq!(report.categories["caches"].files, 2);
+        for group in ["trash", "application_data", "development"] {
+            assert_eq!(report.categories[group].files, 1)
+        }
+        assert_eq!(report.totals.eligible_bytes, 0);
+        assert_eq!(report.decisions["excluded"].files, 1);
+        assert_eq!(
+            discovery::discover(&ctx, 1, None)
+                .unwrap()
+                .totals
+                .eligible_bytes,
+            3
+        );
+    }
+}

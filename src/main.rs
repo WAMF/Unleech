@@ -57,16 +57,17 @@ fn run(cli: Cli) -> Result<bool> {
     }
     loop {
         println!(
-            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  q  Quit",
+            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  6  Discover disk usage\n  q  Quit",
             ctx.platform
         );
-        let command = match ask("Choose [1/2/3/4/5/q]: ")?.as_str() {
+        let command = match ask("Choose [1/2/3/4/5/6/q]: ")?.as_str() {
             "q" | "Q" => return Ok(true),
             "1" | "" => Command::Scan(ScanArgs {
                 provider: vec![],
                 min_age_days: 30,
                 local_only: false,
                 limit: None,
+                policy: None,
             }),
             "2" => {
                 let mut plan = scan(&ctx, &[], 30)?;
@@ -93,6 +94,10 @@ fn run(cli: Cli) -> Result<bool> {
                 review(&ctx, plan, false, false, false)?;
                 continue;
             }
+            "6" => Command::Discover {
+                top: 10,
+                policy: None,
+            },
             "3" => Command::Doctor,
             action @ ("4" | "5") => {
                 let ids = recovery::history(&ctx)?;
@@ -163,6 +168,43 @@ fn show(plan: &Plan, files: bool) {
 }
 fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
     match cmd {
+        Command::Discover { top, policy } => {
+            let report = discovery::discover(
+                ctx,
+                top,
+                policy.as_deref().map(policy::Policy::read).transpose()?,
+            )?;
+            if json {
+                println!("{}", serde_json::to_string(&report)?)
+            } else {
+                println!(
+                    "Home inventory · {} allocated · {} eligible (logical)",
+                    format_bytes(report.totals.allocated_bytes),
+                    format_bytes(report.totals.eligible_bytes)
+                );
+                let mut groups = report.categories.iter().collect::<Vec<_>>();
+                groups.sort_by_key(|(_, g)| std::cmp::Reverse(g.allocated_bytes));
+                for (category, g) in groups {
+                    println!(
+                        "{category:18} {:>12}   {} files",
+                        format_bytes(g.allocated_bytes),
+                        g.files
+                    )
+                }
+                println!("\nLargest files by allocated space");
+                for f in &report.largest {
+                    println!(
+                        "{:>11}  {:10} {:?}\n             {}",
+                        format_bytes(f.allocated_bytes),
+                        f.decision,
+                        f.path,
+                        f.reason
+                    )
+                }
+                issues(&report.issues);
+            }
+            Ok(report.issues.is_empty())
+        }
         Command::Scan(a) => {
             let plan = scan_selected(ctx, &a)?;
             if json {
@@ -225,7 +267,20 @@ fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
                 if bytes.len() > 64 * 1024 * 1024 {
                     return Err(Error::Invalid("plan exceeds 64 MiB, narrow scan".into()));
                 }
-                serde_json::from_slice(&bytes)?
+                let mut saved: Plan = serde_json::from_slice(&bytes)?;
+                let policy = a
+                    .scan
+                    .policy
+                    .as_deref()
+                    .map(policy::Policy::read)
+                    .transpose()?;
+                if saved.policy.is_some() && saved.policy != policy {
+                    return Err(Error::Invalid(
+                        "supply the same --policy used to generate this plan".into(),
+                    ));
+                }
+                saved.policy = policy;
+                saved
             } else {
                 scan_selected(ctx, &a.scan)?
             };

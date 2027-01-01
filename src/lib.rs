@@ -1,7 +1,9 @@
 #![cfg(unix)]
 pub mod cli;
+pub mod discovery;
 pub mod doctor;
 pub mod platform;
+pub mod policy;
 pub mod providers;
 pub mod recovery;
 mod safety;
@@ -65,6 +67,8 @@ pub struct ProviderSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<policy::Policy>,
     pub schema_version: u32,
     pub operation: String,
     pub platform: Platform,
@@ -149,6 +153,7 @@ pub fn scan(ctx: &Context, selected: &[String], days: u32) -> Result<Plan> {
     }
     let mut visited = 0;
     let mut plan = Plan {
+        policy: None,
         schema_version: SCHEMA_VERSION,
         operation: "scan".into(),
         platform: ctx.platform,
@@ -209,15 +214,40 @@ pub fn scan(ctx: &Context, selected: &[String], days: u32) -> Result<Plan> {
 
 /// Apply review filters before emitting a plan. Recount only retained files.
 pub fn scan_selected(ctx: &Context, args: &cli::ScanArgs) -> Result<Plan> {
+    let policy = args
+        .policy
+        .as_deref()
+        .map(policy::Policy::read)
+        .transpose()?;
     let mut plan = scan(ctx, &args.provider, args.min_age_days)?;
-    if args.local_only {
+    plan.policy = policy;
+    filter_plan(&mut plan, args.local_only, args.limit);
+    Ok(plan)
+}
+pub(crate) fn filter_plan(plan: &mut Plan, local_only: bool, limit: Option<u32>) {
+    if local_only {
         plan.candidates
             .retain(|c| c.recovery == "local_regeneration");
     }
-    if let Some(n) = args.limit {
+    if let Some(policy) = &plan.policy {
+        let mut bytes = policy.max_bytes;
+        let mut files = policy.max_files;
+        plan.candidates.retain(|c| {
+            if policy.exclusion(c, plan.generated_at).is_some()
+                || files == 0
+                || c.fingerprint.bytes > bytes
+            {
+                return false;
+            }
+            bytes -= c.fingerprint.bytes;
+            files -= 1;
+            true
+        });
+    }
+    if let Some(n) = limit {
         plan.candidates.truncate(n as usize);
     }
-    if args.local_only || args.limit.is_some() {
+    if plan.policy.is_some() || local_only || limit.is_some() {
         plan.total_bytes = 0;
         for provider in &mut plan.providers {
             provider.files = 0;
@@ -230,7 +260,6 @@ pub fn scan_selected(ctx: &Context, args: &cli::ScanArgs) -> Result<Plan> {
         }
         plan.providers.sort_by_key(|p| std::cmp::Reverse(p.bytes));
     }
-    Ok(plan)
 }
 
 fn walk(
@@ -320,7 +349,11 @@ pub fn validate_plan(ctx: &Context, plan: &mut Plan) -> Result<()> {
             "plan expired or timestamp invalid; scan again (24-hour validity)".into(),
         ));
     }
-    validate_contents(ctx, plan)
+    validate_contents(ctx, plan)?;
+    if let Some(p) = &plan.policy {
+        p.verify(plan)?
+    }
+    Ok(())
 }
 fn validate_contents(ctx: &Context, plan: &mut Plan) -> Result<()> {
     if plan.candidates.len() > MAX_FILES {

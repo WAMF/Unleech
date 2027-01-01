@@ -62,6 +62,29 @@ saved.write_text(json.dumps(local))
 run('clean','--plan',str(saved),'--limit','1','--dry-run',code=2)
 assert run('clean','--plan',str(saved),'--dry-run')['eligible_bytes'] == 1048576
 apply = ['clean', '--plan', str(saved), '--yes']
+policy = home / 'review.json'
+args = ['--policy',str(policy)]
+limited = run('scan',*args)
+assert limited['total_bytes']==39*1048576
+assert [c['provider'] for c in limited['candidates']]==['pip','thumbnails']
+assert run('scan',*args,'--local-only')['total_bytes']==1048576
+assert run('scan',*args,'--provider','gradle')['total_bytes']==0
+inventory = run('discover',*args,'--top','50')
+assert inventory['totals']['eligible_bytes']==limited['total_bytes']
+assert inventory['decisions']['excluded']['files']==4
+assert inventory['largest'][0]['decision']=='excluded'
+assert run('discover',*args,'--top','1')['totals']==inventory['totals']
+saved.write_text(json.dumps(limited))
+run(*apply,code=2)
+assert run('clean','--plan',str(saved),'--dry-run',*args)['eligible_bytes']==limited['total_bytes']
+saved.write_text(json.dumps(plan))
+run(*apply,*args,code=2)
+bad = home/'bad-policy.json'
+for value in [{'providers':['unknown']},{'max_files':-1},{'unsafe':True},{'schema_version':2}]:
+    bad.write_text(json.dumps({**limited['policy'],**value}))
+    run('clean','--policy',str(bad),'--yes',code=2)
+assert not (home/'.unleech-recovery').exists()
+
 for field, value in [('platform','macos'), ('home','/'), ('schema_version',2),
                      ('generated_at',0), ('min_age_days',0),
                      ('candidates', plan['candidates'] * 2)]:
@@ -117,3 +140,15 @@ assert b'Cancelled' in menu(b'5\n1\nno\nq\n')
 assert len(run('history')['batches']) == 1
 assert b'purge  1 files' in menu(b'5\n1\nyes\nq\n')
 assert not run('history')['batches']
+
+# Discovery never turns arbitrary files into cleanup candidates.
+assert b'Home inventory' in menu(b'6\nq\n')
+inventory = run('discover','--top','50')
+assert inventory['totals']['eligible_bytes'] == 13*1048576
+assert inventory['categories']['downloads']['logical_bytes'] == 42*1048576
+assert inventory['categories']['media']['eligible_bytes'] == 0
+assert inventory['categories']['development']['eligible_bytes'] == 0
+assert inventory['skipped_links'] == 2
+assert all(f['reason'] for f in inventory['largest'])
+saved.write_text(json.dumps(inventory))
+run(*apply,code=2)
