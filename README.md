@@ -147,3 +147,5 @@ After a release exists, download the matching archive and `SHA256SUMS`, verify u
 Push/PR CI runs the Docker harness. Tags `v*` run the same gate on Linux x86_64 and arm64, build optimized GNU binaries, package `unleech`, this README and LICENSE into `unleech-vX.Y.Z-TARGET.tar.gz`, and publish a release with SHA-256 checksums. Native macOS and musl release artifacts are deferred. Repository hosting and remote CI results must be verified after the initial push.
 
 See [the plan](docs/PLAN.md) and [ADRs](docs/adr/) for scope and decisions.
+
+A physical, owned home without symlink components or group or world write access is required. Homes through symlinks or under /var are unsupported. Group-writable subdirectories (common with umask 0002) permit metadata inventory only. Cleanup skips these providers with a diagnostic. Check sharing requirements before changing any permissions. World-writable directories are skipped entirely.

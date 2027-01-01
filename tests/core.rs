@@ -237,3 +237,55 @@ fn recovery_outlives_plan_and_rejects_tampering() {
     assert_eq!(recovery::recover(&c, &id, false, false).unwrap().bytes, 3);
     assert!(file.exists());
 }
+
+#[test]
+fn recovery_survives_device_renumbering_only() {
+    for purge in [false, true] {
+        let (_dir, c) = fixture();
+        let source = old(&c, CARGO);
+        let id = clean(&c, plan(&c), false).unwrap().batch_id.unwrap();
+        let dir = c.home.join(".unleech-recovery").join(&id);
+        let manifest = dir.join("plan.json");
+        let mut saved: Plan = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        saved.candidates[0].fingerprint.device ^= 1;
+        let original = saved.candidates[0].fingerprint.clone();
+        for field in 0..3 {
+            let mut changed = original.clone();
+            match field {
+                0 => changed.inode ^= 1,
+                1 => changed.modified_seconds -= 1,
+                _ => changed.bytes += 1,
+            }
+            saved.candidates[0].fingerprint = changed;
+            fs::write(&manifest, serde_json::to_vec(&saved).unwrap()).unwrap();
+            assert!(
+                !recovery::recover(&c, &id, purge, false)
+                    .unwrap()
+                    .issues
+                    .is_empty()
+            );
+            assert!(dir.join("0").exists());
+        }
+        saved.candidates[0].fingerprint = original;
+        fs::write(&manifest, serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(recovery::recover(&c, &id, purge, false).unwrap().bytes, 3);
+        assert_eq!(source.exists(), !purge);
+    }
+}
+#[test]
+fn shared_directory_is_metadata_only() {
+    let (_dir, c) = fixture();
+    let file = old(&c, CARGO);
+    let snapshot = plan(&c);
+    for mode in [0o775, 0o777] {
+        fs::set_permissions(c.home.join(".cargo"), fs::Permissions::from_mode(mode)).unwrap();
+        let p = plan(&c);
+        assert!(p.candidates.is_empty());
+        assert!(!p.issues.is_empty());
+        let inventory = discovery::discover(&c, 5, None).unwrap();
+        assert_eq!(inventory.totals.files, usize::from(mode == 0o775));
+        assert_eq!(inventory.totals.eligible_bytes, 0);
+    }
+    assert!(clean(&c, snapshot, false).unwrap().removed.is_empty());
+    assert!(file.exists());
+}
