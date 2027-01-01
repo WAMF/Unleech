@@ -7,6 +7,7 @@ pub mod policy;
 pub mod providers;
 pub mod recovery;
 mod safety;
+pub mod system;
 
 use platform::Platform;
 use providers::{Cleaner, registry};
@@ -54,6 +55,8 @@ pub struct Candidate {
     pub allocated_bytes: u64,
     #[serde(default)]
     pub recovery: String,
+    #[serde(default)]
+    pub impact: Option<providers::Impact>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +116,7 @@ impl Context {
     }
 }
 fn recovery(id: &str) -> &'static str {
-    if id == "thumbnails" {
+    if matches!(id, "thumbnails" | "go-build") {
         "local_regeneration"
     } else {
         "may_require_download"
@@ -320,6 +323,7 @@ fn walk(
                     age_days: plan.generated_at.saturating_sub(meta.st_mtime) / 86400,
                     allocated_bytes: (meta.st_blocks as u64).saturating_mul(512),
                     recovery: recovery(provider.id()).into(),
+                    impact: Some(providers::impact(provider.id())),
                 });
             }
             Ok(_) => {}
@@ -381,6 +385,7 @@ fn validate_contents(ctx: &Context, plan: &mut Plan) -> Result<()> {
         c.reason = p.reason().into();
         c.age_days = now().saturating_sub(c.fingerprint.modified_seconds) / 86400;
         c.recovery = recovery(p.id()).into();
+        c.impact = Some(providers::impact(p.id()));
         c.allocated_bytes = 0;
     }
     let mut summaries = Vec::new();

@@ -29,6 +29,8 @@ def seed(home):
     put(cargo + 'syn-2.0.70.crate', 3, 184)
     put(cargo + 'serde-1.0.210.crate', 1, 2)
     put('.cache/thumbnails/large/' + 'd' * 32 + '.png', 1, 90)
+    put('.cache/go-build/ab/' + 'ab' * 32 + '-d', 8, 84)
+    put('.cache/electron/' + 'b' * 64 + '/electron-v31.0.0-linux-x64.zip', 16, 110)
     put('Downloads/studio-installer.AppImage', 42, 170)
     put('Projects/atlas/target/debug/atlas', 28, 72)
     put('Videos/holiday.mp4', 36, 400)
@@ -46,9 +48,15 @@ def seed(home):
 if __name__ == '__main__':
     guest = Path('/tmp/guest')
     seed(guest)
+    # Only the disposable demo has this dedicated tmpfs.
+    sample = Path('/var/tmp')
+    if sample.is_mount():
+        with (sample / 'studio-runtime.bin').open('xb') as f:
+            for _ in range(12):
+                f.write(b'x' * 1048576)
     os.chdir(guest)
     if sys.argv[1:] == ['shell']:
         print('Disposable demo shell. Try unleech discover --policy review.json --json or unleech. Type exit to reset.',flush=True)
         os.execv('/bin/sh', ['sh', '-i'])
-    print('Disposable Linux demo · 181 MiB eligible · choose 6 for discovery · q discards this session',flush=True)
+    print('Disposable Linux demo · 205 MiB eligible · 6 home · 7 system · q discards this session',flush=True)
     os.execvp('unleech', ['unleech'])

@@ -16,8 +16,11 @@ pub struct Cli {
 pub enum Command {
     /// Find old files in known cache locations; does not modify files.
     Scan(ScanArgs),
-    /// Rank home storage and explain cleanup decisions without changing files.
+    /// Rank home or system storage and explain cleanup decisions without changing files.
     Discover {
+        /// Measure fixed system locations, always read-only.
+        #[arg(long, conflicts_with_all=["top","policy"])]
+        system: bool,
         #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u32).range(1..=1000))]
         top: u32,
         #[arg(long)]

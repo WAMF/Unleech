@@ -26,6 +26,7 @@ impl CommandRunner for SystemRunner {
 }
 #[derive(Serialize)]
 pub struct Capability {
+    pub impact: crate::providers::Impact,
     pub id: String,
     pub path: String,
     pub status: String,
@@ -67,6 +68,7 @@ pub fn doctor(ctx: &Context, runner: &dyn CommandRunner) -> Doctor {
             };
             Capability {
                 id: p.id().into(),
+                impact: crate::providers::impact(p.id()),
                 path: p.root().into(),
                 status: status.into(),
                 detail,

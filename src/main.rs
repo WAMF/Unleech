@@ -57,10 +57,10 @@ fn run(cli: Cli) -> Result<bool> {
     }
     loop {
         println!(
-            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  6  Discover disk usage\n  q  Quit",
+            "\nUnleech  ·  {:?}  ·  30 days or older\n  1  Scan old caches\n  2  Review and clean\n  3  Doctor\n  4  Restore a batch\n  5  Permanently purge a batch\n  6  Discover disk usage\n  7  Review system storage\n  q  Quit",
             ctx.platform
         );
-        let command = match ask("Choose [1/2/3/4/5/6/q]: ")?.as_str() {
+        let command = match ask("Choose [1/2/3/4/5/6/7/q]: ")?.as_str() {
             "q" | "Q" => return Ok(true),
             "1" | "" => Command::Scan(ScanArgs {
                 provider: vec![],
@@ -94,7 +94,13 @@ fn run(cli: Cli) -> Result<bool> {
                 review(&ctx, plan, false, false, false)?;
                 continue;
             }
+            "7" => Command::Discover {
+                system: true,
+                top: 10,
+                policy: None,
+            },
             "6" => Command::Discover {
+                system: false,
                 top: 10,
                 policy: None,
             },
@@ -150,7 +156,10 @@ fn show(plan: &Plan, files: bool) {
             p.name
         );
         if let Some(c) = plan.candidates.iter().find(|c| c.provider == p.id) {
-            println!("             {}", c.reason)
+            println!("             {}", c.reason);
+            if let Some(i) = &c.impact {
+                println!("             {} risk · Keep if {}", i.risk, i.keep_if)
+            }
         }
     }
     println!("Total logical size   {}", format_bytes(plan.total_bytes));
@@ -168,7 +177,36 @@ fn show(plan: &Plan, files: bool) {
 }
 fn execute(ctx: &Context, cmd: Command, json: bool) -> Result<bool> {
     match cmd {
-        Command::Discover { top, policy } => {
+        Command::Discover { system: true, .. } => {
+            let report = system::discover(ctx.platform)?;
+            if json {
+                println!("{}", serde_json::to_string(&report)?)
+            } else {
+                println!(
+                    "System inventory · {} allocated · read only",
+                    format_bytes(report.allocated_bytes)
+                );
+                for l in &report.locations {
+                    if l.status == "absent" {
+                        continue;
+                    }
+                    println!(
+                        "{:>11}  {}  [{} risk, {}]\n             {} {}",
+                        format_bytes(l.allocated_bytes),
+                        l.path,
+                        l.risk,
+                        l.status,
+                        l.tradeoff,
+                        l.guidance
+                    );
+                    if let Some(e) = &l.first_issue {
+                        eprintln!("{}: {e}", l.path)
+                    }
+                }
+            }
+            Ok(report.complete)
+        }
+        Command::Discover { top, policy, .. } => {
             let report = discovery::discover(
                 ctx,
                 top,

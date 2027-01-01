@@ -16,9 +16,11 @@ done
 docker build --target demo -t unleech-demo .
 output=$(docker run --rm -i --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 64 --memory 768m \
-    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=384m --user 10001:10001 unleech-demo shell <<'COMMANDS'
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=384m --tmpfs /var/tmp:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001 --user 10001:10001 unleech-demo shell <<'COMMANDS'
 unleech scan
-exit
+unleech discover --system
+exit 0
 COMMANDS
 )
-echo "$output" | grep -F '181.0 MiB'
+echo "$output" | grep -F '205.0 MiB'
+echo "$output" | grep -F "12.0 MiB  /var/tmp"

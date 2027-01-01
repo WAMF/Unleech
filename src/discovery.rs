@@ -36,6 +36,7 @@ impl Totals {
 }
 #[derive(Serialize)]
 pub struct Finding {
+    pub impact: Option<crate::providers::Impact>,
     pub path: String,
     pub category: &'static str,
     pub logical_bytes: u64,
@@ -271,6 +272,7 @@ pub fn discover(ctx: &Context, top: u32, policy: Option<Policy>) -> Result<Inven
                 ("protected", explanation(group))
             };
             let item = Finding {
+                impact: all.get(relative).and_then(|c| c.impact.clone()),
                 path: relative.into(),
                 category: group,
                 logical_bytes: fp.bytes,

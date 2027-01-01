@@ -40,7 +40,7 @@ def menu(keys):
 
 
 plan = run('scan')
-assert plan['total_bytes'] == 181 * 1048576 and len(plan['candidates']) == 6, plan
+assert plan['total_bytes'] == 205 * 1048576 and len(plan['candidates']) == 8, plan
 assert plan['candidates'][0]['provider'] == 'gradle'
 assert plan['candidates'][-1]['recovery'] == 'local_regeneration'
 assert run('scan', '--min-age-days', '150')['total_bytes'] == 3 * 1048576
@@ -48,19 +48,19 @@ assert run('clean', '--dry-run')['eligible_bytes'] == plan['total_bytes']
 run('clean', code=2)
 run('scan', '--provider', 'bad', code=2)
 run('scan', '--min-age-days', '0', code=2)
-assert len(run('doctor')['providers']) == 6
+assert len(run('doctor')['providers']) == 8
 saved = home / 'plan.json'
-local = run('scan', '--local-only', '--limit', '1')
-assert local['total_bytes'] == 1048576 and len(local['candidates']) == 1
-assert local['candidates'][0]['provider'] == 'thumbnails'
+local = run('scan', '--local-only', '--limit', '2')
+assert local['total_bytes'] == 9*1048576 and len(local['candidates']) == 2
+assert local['candidates'][0]['provider'] == 'go-build'
 assert sum(p['bytes'] for p in local['providers']) == local['total_bytes']
 assert run('scan', '--limit', '2')['total_bytes'] == 144 * 1048576
-assert run('clean', '--local-only', '--dry-run')['eligible_files'] == 1
+assert run('clean', '--local-only', '--dry-run')['eligible_files'] == 2
 assert run('scan', '--provider', 'cargo', '--local-only')['total_bytes'] == 0
 run('scan','--limit','0',code=2)
 saved.write_text(json.dumps(local))
 run('clean','--plan',str(saved),'--limit','1','--dry-run',code=2)
-assert run('clean','--plan',str(saved),'--dry-run')['eligible_bytes'] == 1048576
+assert run('clean','--plan',str(saved),'--dry-run')['eligible_bytes'] == 9*1048576
 apply = ['clean', '--plan', str(saved), '--yes']
 policy = home / 'review.json'
 args = ['--policy',str(policy)]
@@ -71,7 +71,7 @@ assert run('scan',*args,'--local-only')['total_bytes']==1048576
 assert run('scan',*args,'--provider','gradle')['total_bytes']==0
 inventory = run('discover',*args,'--top','50')
 assert inventory['totals']['eligible_bytes']==limited['total_bytes']
-assert inventory['decisions']['excluded']['files']==4
+assert inventory['decisions']['excluded']['files']==6
 assert inventory['largest'][0]['decision']=='excluded'
 assert run('discover',*args,'--top','1')['totals']==inventory['totals']
 saved.write_text(json.dumps(limited))
@@ -99,9 +99,9 @@ for path in ['../invoice.pdf', '/etc/passwd', '.cache/thumbnails/../invoice.pdf'
 assert b'Cancelled' in menu(b'1\n2\ngradle\nno\nq\n')
 assert run('scan')['total_bytes'] == plan['total_bytes']
 assert b'Stored 1 files' in menu(b'2\ngradle\nyes\n1\nq\n')
-assert run('scan')['total_bytes'] == 75 * 1048576
+assert run('scan')['total_bytes'] == 99 * 1048576
 saved.write_text(json.dumps(plan))
-assert run('clean','--plan',str(saved),'--dry-run',code=1)['eligible_bytes']==75*1048576
+assert run('clean','--plan',str(saved),'--dry-run',code=1)['eligible_bytes']==99*1048576
 npm = home / '.npm'
 npm.rename(home / 'backup')
 npm.symlink_to(home / 'backup')
@@ -109,7 +109,7 @@ assert run('scan',code=1)['issues']
 pip = home / plan['candidates'][1]['path']
 pip.write_text('new')
 result = run(*apply, code=1)
-assert len(result['issues']) == 3 and result['stored_bytes']==13*1048576, result
+assert len(result['issues']) == 3 and result['stored_bytes']==37*1048576, result
 assert pip.exists() and (home/'Documents/invoice.pdf').exists()
 assert (home/'.cache/pip/personal-notes.txt').exists()
 npm.unlink()
@@ -134,8 +134,8 @@ assert run('purge',batch,'--yes')['bytes'] == 24*1048576
 assert batch not in run('history')['batches']
 run('undo',batch,'--yes',code=2)
 print('Recovery history, undo and permanent purge passed')
-assert b'undo  3 files' in menu(b'4\n1\nyes\nq\n')
-assert run('scan')['total_bytes'] == 13*1048576
+assert b'undo  5 files' in menu(b'4\n1\nyes\nq\n')
+assert run('scan')['total_bytes'] == 37*1048576
 assert b'Cancelled' in menu(b'5\n1\nno\nq\n')
 assert len(run('history')['batches']) == 1
 assert b'purge  1 files' in menu(b'5\n1\nyes\nq\n')
@@ -144,7 +144,7 @@ assert not run('history')['batches']
 # Discovery never turns arbitrary files into cleanup candidates.
 assert b'Home inventory' in menu(b'6\nq\n')
 inventory = run('discover','--top','50')
-assert inventory['totals']['eligible_bytes'] == 13*1048576
+assert inventory['totals']['eligible_bytes'] == 37*1048576
 assert inventory['categories']['downloads']['logical_bytes'] == 42*1048576
 assert inventory['categories']['media']['eligible_bytes'] == 0
 assert inventory['categories']['development']['eligible_bytes'] == 0
@@ -168,3 +168,16 @@ assert run('discover')['categories']['recovery']['eligible_bytes'] == 0
 assert run('undo', moved['batch_id'], '--yes')['bytes'] == moved['stored_bytes']
 assert (home / 'Downloads/studio-installer.AppImage').exists()
 print('Discovery, policy enforcement, budget and recovery checks passed')
+
+assert all(c['impact']['keep_if'] for c in plan['candidates'])
+assert run('scan','--provider','go-build')['candidates'][0]['impact']['may_require_download'] is False
+assert run('scan','--provider','electron')['candidates'][0]['impact']['may_require_download'] is True
+system = subprocess.run([exe,'discover','--system','--json'],env=env,capture_output=True,timeout=60)
+report = json.loads(system.stdout)
+assert system.returncode == (0 if report['complete'] else 1)
+assert report['scope']=='system' and report['cleanup_supported'] is False
+assert any(l['path']=='/var/log' and l['risk']=='high' for l in report['locations'])
+saved.write_text(json.dumps(report))
+run(*apply,code=2)
+run('discover','--system','--policy',str(policy),code=2)
+print('System discovery and recovery tradeoffs passed')
