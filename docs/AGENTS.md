@@ -2,6 +2,37 @@
 
 From the repository root start `./scripts/demo.sh shell`. All commands below run inside that disposable shell. The home resets on exit.
 
+## Inspect first
+
+```sh
+umask 077
+unleech discover --top 20 --json
+unleech discover --policy review.json --json
+unleech scan --policy review.json --json > reviewed.json
+unleech clean --policy review.json --plan reviewed.json --dry-run --json
+```
+
+The demo includes this portable policy.
+
+```json
+{
+  "schema_version": 1,
+  "providers": ["pip", "cargo", "thumbnails", "homebrew"],
+  "allow_downloads": true,
+  "min_age_days": 60,
+  "max_files": 2,
+  "max_bytes": 41943040
+}
+```
+
+Expect 39 MiB from a 38 MiB pip body and a 1 MiB thumbnail. The 3 MiB crate exceeds the remaining budget. The 42 MiB download and 28 MiB build output require manual review regardless of age. The 36 MiB video stays protected.
+
+All fields are required. Unknown keys and provider names fail closed. Linux thumbnails and macOS Homebrew may coexist in one allowlist. Only providers available on the current system can match. An empty list or zero budget selects nothing. The file cap is 100,000 and the age range is 1–36500 days. Set allow_downloads to false to skip anything that might require refetching. This currently leaves no macOS candidates. No network request is performed.
+
+CLI filters can narrow the selection further. The default 30-day cutoff still applies unless explicitly changed on a fresh scan. Selection considers largest logical sizes first, skipping files that do not fit. Budgets apply per invocation. Pass the same policy file again for a saved plan. A changed policy or an over-budget plan is rejected before moving files. Keep policy files under trusted control. Explicit flags constrain the current invocation only. A caller able to run arbitrary commands can omit the policy. Policy settings never authorize a purge.
+
+## Review a custom subset
+
 ```sh
 umask 077
 unleech doctor --json

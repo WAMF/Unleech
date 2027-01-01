@@ -152,3 +152,19 @@ assert inventory['skipped_links'] == 2
 assert all(f['reason'] for f in inventory['largest'])
 saved.write_text(json.dumps(inventory))
 run(*apply,code=2)
+
+# A policy can narrow cleanup, never authorize purge or bypass validation.
+restricted = run('scan', *args)
+assert restricted['total_bytes'] == 4*1048576
+saved.write_text(json.dumps(restricted))
+original = json.loads(policy.read_text())
+policy.write_text(json.dumps({**original, 'allow_downloads':False}))
+run(*apply, *args, code=2)
+assert run('scan', *args)['total_bytes'] == 1048576
+policy.write_text(json.dumps(original))
+moved = run(*apply, *args)
+assert moved['stored_bytes'] == 4*1048576
+assert run('discover')['categories']['recovery']['eligible_bytes'] == 0
+assert run('undo', moved['batch_id'], '--yes')['bytes'] == moved['stored_bytes']
+assert (home / 'Downloads/studio-installer.AppImage').exists()
+print('Discovery, policy enforcement, budget and recovery checks passed')

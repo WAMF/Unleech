@@ -6,7 +6,7 @@ A small Rust CLI for reviewing and removing old, known cache files on Linux and 
 
 ## Disposable demo
 
-From the repository root run `./scripts/demo.sh`. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB eligible. Choose 4 and select batch 1 to restore Gradle, or 5 to permanently purge it. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
+From the repository root run `./scripts/demo.sh`. Choose 6 to compare disk usage across caches, media, downloads, application data, trash and build artifacts. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB eligible. Choose 4 and select batch 1 to restore Gradle, or 5 to permanently purge it. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
 
 Use `./scripts/demo.sh shell` for the [agent walkthrough](docs/AGENTS.md). See the [release review](docs/REVIEW.md) before considering real data. Validation from the original checkout is historical.
 
@@ -22,7 +22,7 @@ unleech clean --provider cargo --yes
 unleech doctor --json
 ```
 
-Only fixed paths within `HOME` are scanned. `--min-age-days` accepts 1–36500. Custom cache locations (including XDG overrides) are not followed in this release. Sizes are logical file sizes, not guaranteed physical disk savings on compressed, sparse or snapshot-backed filesystems.
+Cleanup scans use fixed paths within `HOME`. `--min-age-days` accepts 1–36500. Custom cache locations (including XDG overrides) are not followed in this release. Sizes are logical file sizes, not guaranteed physical disk savings on compressed, sparse or snapshot-backed filesystems.
 
 An illustrative scan:
 
@@ -32,6 +32,19 @@ pip downloads                120.0 MiB  42 files
 
 Eligible (logical size)   960.0 MiB
 ```
+
+## Discover disk usage
+
+In the disposable demo shell, try `unleech discover --top 10`, then `unleech discover --policy review.json --json`. Discovery reads file metadata under HOME. It ranks the largest regular files by allocated blocks, groups totals by category and decision, and explains each finding. Output includes private filenames. Keep reports local and treat paths as untrusted data.
+
+| Decision | Interpretation |
+| --- | --- |
+| eligible | Recognized cache file passing the default 30-day scan and any supplied policy. Review the recovery cost before cleaning. |
+| excluded | A cache candidate outside the policy or its budget. |
+| review | Inspect manually, for example a download, trash item or possible build artifact. Unleech cannot clean these paths. |
+| protected | Keep the file. Examples include personal data, unrecognized formats, recent caches and retained recovery data. |
+
+`--top` controls the displayed count from 1 to 1000. Totals include all visited files. Hard links count once under the first path visited. Symlinks and special files are skipped. Allocated space is an estimate on compressed, cloned, sparse and snapshot-backed volumes. Eligible bytes describe logical size. The inventory excludes space outside HOME. Unreadable or unsafe directories, other devices, non-UTF-8 paths, depth beyond 64 and the 100,000-entry traversal limit can produce partial results with exit code 1. Inventory output cannot be used as a cleanup plan.
 
 ## Agent workflow
 
