@@ -1,0 +1,97 @@
+# Unleech
+
+A small Rust CLI for reviewing and removing old, known cache files on Linux and macOS. Agent-first JSON, saved cleanup plans and a simple interactive terminal menu share the same safety policy. Inspired by [Mole](https://github.com/tw93/mole); this is an independent implementation and contains no copied Mole code.
+
+**Early development:** Linux execution is tested in Docker. macOS layouts have fixture coverage and both Darwin architectures are compile-checked; native macOS runtime qualification is pending. No release has been published yet.
+
+## Disposable demo
+
+From the repository root run `./scripts/demo.sh`. Choose 1 to see 181 MiB, 2 to select `gradle`, then type `yes`. Scan again to see 75 MiB. Press q to discard the session. Enter at provider selection cancels. Type `all` for every eligible provider. The demo builds a Linux image using Docker and creates synthetic files in memory. Docker stores image layers locally. The running demo has no network or access to host folders.
+
+Use `./scripts/demo.sh shell` for the [agent walkthrough](docs/AGENTS.md). See the [release review](docs/REVIEW.md) before considering real data. Validation from the original checkout is historical.
+
+## Usage
+
+```sh
+unleech                              # terminal menu
+unleech scan                         # read-only, default age 30 days
+unleech scan --provider npm,pip
+unleech clean --dry-run               # preview individual files
+unleech clean                        # preview and type yes to confirm
+unleech clean --provider cargo --yes
+unleech doctor --json
+```
+
+Only fixed paths within `HOME` are scanned. `--min-age-days` accepts 1–36500. Custom cache locations (including XDG overrides) are not followed in this release. Sizes are logical file sizes, not guaranteed physical disk savings on compressed, sparse or snapshot-backed filesystems.
+
+An illustrative scan:
+
+```text
+npm content cache            840.0 MiB  1250 files
+pip downloads                120.0 MiB  42 files
+
+Eligible (logical size)   960.0 MiB
+```
+
+## Agent workflow
+
+```sh
+unleech scan --provider npm,pip --json > plan.json
+unleech clean --plan plan.json --dry-run --json
+unleech clean --plan plan.json --yes --json
+```
+
+JSON stdout is one document with `schema_version: 1`, operation and structured results/errors. `scan` includes home, platform, minimum age, provider summaries, per-file fingerprints/reasons and issues. `clean` includes the revalidated plan, removed paths, reclaimed bytes and issues. Paths are relative to the recorded home. `doctor` lists provider IDs, availability and discovery-only integrations. Help/version retain normal CLI text. Never use prose output as a parser contract.
+
+Exit codes: **0** complete, **1** partial/provider failure, **2** invalid request or fatal error. JSON never prompts. Real JSON cleanup requires `--yes`. Plans expire after 24 hours, cannot be combined with scan filters and are treated as untrusted input. Changes since scanning are skipped and reported. A plan is a review mechanism, not a cryptographically signed authorization token.
+
+## Providers
+
+| ID | Linux path | macOS path | Eligible files |
+| --- | --- | --- | --- |
+| npm | `.npm/_cacache` | same | SHA-512 content blobs |
+| pip | `.cache/pip` | `Library/Caches/pip` | HTTP v2 hashed response bodies |
+| yarn | `.cache/yarn/v6` | `Library/Caches/Yarn/v6` | Yarn classic tarballs |
+| gradle | `.gradle/wrapper/dists` | same | Matching distribution ZIPs |
+| cargo | `.cargo/registry/cache` | same | crates.io index archives |
+| thumbnails | `.cache/thumbnails` | — | Hashed PNG thumbnails |
+| homebrew | — | `Library/Caches/Homebrew/downloads` | Hash-prefixed tar.gz downloads |
+
+System temp/logs, package-manager cleanup, orphaned packages, Flatpak, Snap, Docker/Podman pruning, pnpm, Maven and Flutter/Dart are deferred. `doctor` detects relevant executables without running them; detection does not imply cleanup support. No broad Maven repository, Cargo target or user-cache directory deletion is implemented.
+
+## Safety
+
+- Read-only scan and dry-run; real cleanup requires confirmation or explicit `--yes`.
+- Only regular, current-user-owned, single-link files older than the requested cutoff within known provider paths.
+- Never recursively delete directories or follow symlinks. Unknown locations, protected roots, special files and hard links are excluded.
+- Descriptor-relative directory traversal and deletion resist ancestor symlink substitution. File identity, size and timestamps are checked immediately before unlink.
+- Failures are isolated and reported, including incomplete scans; empty directories remain. No sudo, external cleanup commands or automatic package/container pruning.
+- Deletion is permanent, with no trash/undo. Stop active package installs/builds before cleanup. Age uses modification time, which does not prove a file is unused. Re-downloads may be necessary.
+- Same-user hostile concurrent replacement between the final check and unlink is outside the safety guarantee; Unix offers no portable atomic conditional unlink. See [ADR 0002](docs/adr/0002-conservative-file-plans.md).
+
+## Development and tests — Docker only
+
+```sh
+./scripts/test.sh       # build image, format check, lint, tests, release build, Darwin checks, PTY tests
+./scripts/test.sh 3     # repeat full verification in fresh containers
+```
+
+**Never run `cargo test`, Unleech smoke tests or cleanup tests on a developer machine.** The host harness invokes Docker only. Source is copied into the image; test containers have no host mounts or Docker socket, no network, no capabilities, a read-only root and an ephemeral `/tmp`, running as UID 10001. Tests fail closed without the container marker. Dependency downloads and compilation happen in a build stage; test execution happens only in the hardened run stage. Rust 1.94.0 is pinned for repeatability; `Cargo.lock` is committed.
+
+Use `./scripts/format.sh` to format copied source inside Docker and export the formatted files back to the repository. It does not mount host paths or execute tests.
+
+## Build and installation
+
+Docker is unnecessary for normal binary usage. For a local Linux release build without executing the application on the host:
+
+```sh
+docker build --target artifact --output type=local,dest=dist .
+```
+
+The artifact uses the Docker engine's architecture. Linux binaries will not execute on macOS. Advanced users can compile a native binary from source with `cargo build --locked --release` (compilation only; all tests must still use Docker), then install the binary into a directory on their PATH. macOS is source-build only pending native runtime qualification.
+
+After a release exists, download the matching archive and `SHA256SUMS`, verify using `sha256sum --check --ignore-missing SHA256SUMS` (or the corresponding macOS `shasum -a 256` check), extract and install `unleech` into your PATH. No curl-to-shell installer is provided.
+
+Push/PR CI runs the Docker harness. Tags `v*` run the same gate on Linux x86_64 and arm64, build optimized GNU binaries, package `unleech`, this README and LICENSE into `unleech-vX.Y.Z-TARGET.tar.gz`, and publish a release with SHA-256 checksums. Native macOS and musl release artifacts are deferred. Repository hosting and remote CI results must be verified after the initial push.
+
+See [the plan](docs/PLAN.md) and [ADRs](docs/adr/) for scope and decisions.
