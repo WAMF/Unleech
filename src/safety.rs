@@ -49,7 +49,12 @@ pub fn normal_relative(p: &Path) -> bool {
             .split(|b| *b == b'/')
             .all(|c| !c.is_empty() && c != b"." && c != b".." && !c.contains(&0))
 }
-fn descend(mut dir: File, path: &Path, owned: bool) -> io::Result<File> {
+enum Access {
+    HomePath,
+    Inventory,
+    Private,
+}
+fn descend(mut dir: File, path: &Path, access: Access) -> io::Result<File> {
     if !normal_relative(path) {
         return Err(invalid("unsafe path"));
     }
@@ -61,11 +66,19 @@ fn descend(mut dir: File, path: &Path, owned: bool) -> io::Result<File> {
             Mode::empty(),
         )?
         .into();
-        if owned {
+        if !matches!(access, Access::HomePath) {
             let m = child.metadata()?;
-            if m.uid() != uid() || m.dev() != dir.metadata()?.dev() || m.mode() & 0o022 != 0 {
+            if m.uid() != uid() || m.dev() != dir.metadata()?.dev() {
+                return Err(invalid("foreign owner or different device"));
+            }
+            if m.mode() & 0o002 != 0 {
                 return Err(invalid(
-                    "foreign, shared writable or mounted cache directory",
+                    "world-writable directory refused. Review sharing permissions first",
+                ));
+            }
+            if matches!(access, Access::Private) && m.mode() & 0o020 != 0 {
+                return Err(invalid(
+                    "group-writable directory refused. Remove group write only if this directory should be private",
                 ));
             }
         }
@@ -100,7 +113,7 @@ impl SafeHome {
         {
             return Err(invalid("root execution or protected home refused"));
         }
-        let dir = descend(File::open("/")?, Path::new(s), false)?;
+        let dir = descend(File::open("/")?, Path::new(s), Access::HomePath)?;
         let m = dir.metadata()?;
         if m.uid() != uid() || m.mode() & 0o022 != 0 {
             return Err(invalid("home must be private and owned by current user"));
@@ -108,7 +121,10 @@ impl SafeHome {
         Ok(Self(dir))
     }
     pub fn directory(&self, path: &Path) -> io::Result<File> {
-        descend(self.0.try_clone()?, path, true)
+        descend(self.0.try_clone()?, path, Access::Private)
+    }
+    pub(crate) fn inventory_directory(&self, path: &Path) -> io::Result<File> {
+        descend(self.0.try_clone()?, path, Access::Inventory)
     }
     pub(crate) fn parent<'a>(&self, path: &'a Path) -> io::Result<(File, &'a std::ffi::OsStr)> {
         if !normal_relative(path) {

@@ -203,6 +203,7 @@ pub fn recover(ctx: &Context, id: &str, purge: bool, dry_run: bool) -> Result<Re
         bytes: 0,
         issues: vec![],
     };
+    let batch_device = batch.dir.metadata()?.dev();
     for (i, c) in plan.candidates.iter().enumerate() {
         let key = i.to_string();
         let result = (|| -> io::Result<bool> {
@@ -210,11 +211,13 @@ pub fn recover(ctx: &Context, id: &str, purge: bool, dry_run: bool) -> Result<Re
                 Err(rustix::io::Errno::NOENT) => return Ok(false),
                 result => result?,
             };
-            let mut fp = Fingerprint::of(&m);
-            // Moving a file changes ctime. All other recorded identity fields must match.
-            fp.changed_seconds = c.fingerprint.changed_seconds;
-            fp.changed_nanos = c.fingerprint.changed_nanos;
-            if !safety::eligible(&m, i64::MAX) || fp != c.fingerprint {
+            let fp = Fingerprint::of(&m);
+            // Devices can be renumbered across mounts. Rename changes ctime.
+            let mut expected = c.fingerprint.clone();
+            expected.device = batch_device;
+            expected.changed_seconds = fp.changed_seconds;
+            expected.changed_nanos = fp.changed_nanos;
+            if !safety::eligible(&m, i64::MAX) || fp != expected {
                 return Err(invalid("recovery file changed"));
             }
             if purge {

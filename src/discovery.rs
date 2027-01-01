@@ -178,7 +178,7 @@ impl Walk<'_> {
                     continue;
                 }
                 match FileType::from_raw_mode(meta.st_mode) {
-                    FileType::Directory => match self.home.directory(&path) {
+                    FileType::Directory => match self.home.inventory_directory(&path) {
                         Ok(child) => self.visit(child, &path, depth + 1, record),
                         Err(e) => self.report.issues.push(issue(
                             "discover",
