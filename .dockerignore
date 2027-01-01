@@ -1,0 +1,13 @@
+**
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!README.md
+!src/
+!src/**/*.rs
+!tests/
+!tests/*.rs
+!tests/*.py
+!scripts/
+!scripts/in-container.sh
+!scripts/demo.py

@@ -1,0 +1,62 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches crate version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          test "$TAG" = "v$version"
+      - name: Docker-only test gate
+        run: ./scripts/test.sh 2
+      - name: Export release binary
+        run: docker build --target artifact --output type=local,dest=dist .
+      - name: Package binary
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p packages
+          tar -C dist -czf "packages/unleech-$TAG-$TARGET.tar.gz" unleech README.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unleech-${{ matrix.target }}
+          path: packages/*.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unleech-*
+          merge-multiple: true
+          path: packages
+      - name: Checksums and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd packages
+          sha256sum *.tar.gz > SHA256SUMS
+          gh release create "$TAG" *.tar.gz SHA256SUMS --verify-tag --title "$TAG" --generate-notes
